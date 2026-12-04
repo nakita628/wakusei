@@ -18,6 +18,6 @@ allowBuilds:
 # with a caret, which resolves to a later release that peers on a newer effect than the
 # pinned one. Keep the whole Effect set on the release schema-truth uses.
 overrides:
-  '@effect/platform-node-shared': 4.1.2
+  '@effect/platform-node-shared': 4.1.7
 # oas-truth 0.13.1 and schema-truth 0.15.2 are older than pnpm's minimum release age,
 # so they need no minimumReleaseAgeExclude entry.
