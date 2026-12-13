@@ -125,7 +125,7 @@ export * from './orpc'
 ## CLI
 
 ```bash
-wakusei <input.{yaml,json,tsp}> [-o <output>] [--schema zod|valibot|arktype]
+wakusei <input.{yaml,yml,json,tsp}> [-o <output>] [--schema zod|valibot|arktype]
 wakusei [--config <file>] [--watch]
 ```
 
@@ -147,7 +147,7 @@ npx wakusei --watch
 
 Reruns the config on every change to the input documents or to the config itself, and keeps watching when a run fails — a config that does not validate at startup included, so a typo does not end the session. Handler files are merged as on every run: add an operation and its stub appears, while the bodies already written stay put.
 
-The whole directory holding the input document is watched, so a TypeSpec entry that imports its siblings and an external `$ref` both trigger a rerun. When an edit to the config moves `input` to another directory, the watcher follows it.
+The whole directory holding the input document is watched, so a TypeSpec entry that imports its siblings and an external `$ref` both trigger a rerun. When an edit to the config moves `input` to another directory, the watcher follows it. An `input` that is an http(s) URL has no files to watch, so only a change to the config reruns it.
 
 ## Client
 
@@ -270,7 +270,7 @@ A generated file imports the schemas relatively, under `pathAlias` when they are
 import { defineConfig } from 'wakusei'
 
 export default defineConfig({
-  // OpenAPI or TypeSpec entry document (.yaml, .json, .tsp)
+  // OpenAPI or TypeSpec entry document (.yaml, .yml, .json, .tsp), or the http(s) URL of one
   input: 'openapi.yaml',
 
   // oxfmt FormatConfig for every generated file

@@ -27,15 +27,35 @@ const COMPONENT_KINDS = [
  * string matching template literal parts"; `Schema.declare` over the same guard keeps the
  * type on both sides — so `defineConfig` still rejects a wrong extension while you type —
  * and lets the message say which extensions are meant.
+ *
+ * A document on the web is named by its URL, whose path need not end in an extension
+ * (`https://api.example.com/v1-json`), so an http(s) URL is taken whatever it ends in.
  */
-const InputSchema = Schema.declare<`${string}.yaml` | `${string}.json` | `${string}.tsp`>(
-  Schema.is(Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.json', '.tsp'])])),
-  { message: 'must be .yaml | .json | .tsp' },
+const InputSchema = Schema.declare<
+  | `${string}.yaml`
+  | `${string}.yml`
+  | `${string}.json`
+  | `${string}.tsp`
+  | `http://${string}`
+  | `https://${string}`
+>(
+  Schema.is(
+    Schema.Union([
+      Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.yml', '.json', '.tsp'])]),
+      Schema.TemplateLiteral([Schema.Literals(['http://', 'https://']), Schema.String]),
+    ]),
+  ),
+  { message: 'must be .yaml | .yml | .json | .tsp, or an http(s) URL' },
 ).annotate({
   title: 'Input document',
-  description: 'OpenAPI or TypeSpec entry document.',
-  examples: ['openapi.yaml', './spec/main.tsp'],
+  description: 'OpenAPI or TypeSpec entry document: a file, or the http(s) URL of one.',
+  examples: ['openapi.yaml', './spec/main.tsp', 'https://example.com/openapi.json'],
 })
+
+/** Whether `input` names a document on the web rather than a file: nothing on disk to watch. */
+export function isRemoteInput(input: string) {
+  return input.startsWith('http://') || input.startsWith('https://')
+}
 
 const TypeScriptPathSchema = Schema.declare<`${string}.ts`>(
   Schema.is(Schema.TemplateLiteral([Schema.NonEmptyString, '.ts'])),

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { Console, Effect, FileSystem, Result, Semaphore } from 'effect'
 
 import type { Config } from '../config/index.js'
-import { ConfigError, DEFAULT_CONFIG_FILE, parseConfig } from '../config/index.js'
+import { ConfigError, DEFAULT_CONFIG_FILE, isRemoteInput, parseConfig } from '../config/index.js'
 import { orpc } from '../core/index.js'
 import { resolveLayout } from '../core/layout.js'
 import { fileSystemLayer } from '../file/index.js'
@@ -31,7 +31,7 @@ function toAbsolutePath(relativePath: string) {
 function isInputFile(filePath: string, inputDirectory: string) {
   return (
     filePath.startsWith(inputDirectory) &&
-    (filePath.endsWith('.yaml') || filePath.endsWith('.json') || filePath.endsWith('.tsp'))
+    ['.yaml', '.yml', '.json', '.tsp'].some((extension) => filePath.endsWith(extension))
   )
 }
 
@@ -186,6 +186,7 @@ function addInputGlobsToWatcher(server: ViteDevServer, absoluteInputPath: string
   server.watcher.add([
     absoluteInputPath,
     path.join(inputDirectory, '**/*.yaml'),
+    path.join(inputDirectory, '**/*.yml'),
     path.join(inputDirectory, '**/*.json'),
     path.join(inputDirectory, '**/*.tsp'),
   ])
@@ -239,10 +240,10 @@ export function wakuseiVite(): any {
         for (const stale of cleaned) yield* Console.log(`🧹 cleanup: ${stale}`)
       }
       pluginState.current = next.success
-      pluginState.inputDirectory = addInputGlobsToWatcher(
-        server,
-        toAbsolutePath(next.success.input),
-      )
+      // A document named by its URL has no files to watch; only the config reruns it.
+      pluginState.inputDirectory = isRemoteInput(next.success.input)
+        ? null
+        : addInputGlobsToWatcher(server, toAbsolutePath(next.success.input))
       return true
     })
   }

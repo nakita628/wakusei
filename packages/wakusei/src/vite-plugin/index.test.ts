@@ -154,6 +154,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
       path.join(cwd, 'wakusei.config.ts'),
       path.join(cwd, 'openapi.yaml'),
       path.join(cwd, '**/*.yaml'),
+      path.join(cwd, '**/*.yml'),
       path.join(cwd, '**/*.json'),
       path.join(cwd, '**/*.tsp'),
     ])

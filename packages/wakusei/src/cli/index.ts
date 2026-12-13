@@ -12,8 +12,10 @@ const COMMAND_NAME = 'wakusei'
 // template literal parts"; refining with `Schema.is` of it is what buys the sentence below.
 const DocumentPathSchema = Schema.String.pipe(
   Schema.refine(
-    Schema.is(Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.json', '.tsp'])])),
-    { message: 'an OpenAPI (.yaml, .json) or TypeSpec (.tsp) document' },
+    Schema.is(
+      Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.yml', '.json', '.tsp'])]),
+    ),
+    { message: 'an OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document' },
   ),
 )
 
@@ -21,8 +23,10 @@ const DocumentPathSchema = Schema.String.pipe(
 const commandLine = {
   input: Argument.File('input', { mustExist: true }).pipe(
     Argument.withSchema(DocumentPathSchema),
-    Argument.withDescription('OpenAPI (.yaml, .json) or TypeSpec (.tsp) document to generate from'),
-    Argument.withMetavar('input.{yaml,json,tsp}'),
+    Argument.withDescription(
+      'OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document to generate from',
+    ),
+    Argument.withMetavar('input.{yaml,yml,json,tsp}'),
     Argument.optional,
   ),
   // `Flag.String`, not `Flag.File`: the file primitive rewrites its value to an absolute
