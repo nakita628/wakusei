@@ -113,6 +113,53 @@ describe('makeOperations', () => {
   })
 })
 
+const info = { title: 't', version: '1' }
+
+function summarize(document: unknown) {
+  return makeOperations(document as never).map((op) => [
+    op.name,
+    op.path,
+    op.successStatus,
+    op.output,
+  ])
+}
+
+describe('makeOperations on a sparse document', () => {
+  it('reads the webhooks of a document that has no paths', () => {
+    expect(
+      summarize({
+        openapi: '3.1.0',
+        info,
+        webhooks: { ping: { post: { responses: { '200': { description: 'ok' } } } } },
+      }),
+    ).toStrictEqual([['postPing', '/ping', 200, undefined]])
+  })
+
+  it("gives an operation with no responses its method's conventional status", () => {
+    expect(
+      summarize({ openapi: '3.1.0', info, paths: { '/': { get: {} }, '/items': { post: {} } } }),
+    ).toStrictEqual([
+      ['get', '/', 200, undefined],
+      ['postItems', '/items', 201, undefined],
+    ])
+  })
+
+  it('skips a specification extension under paths, whatever its value', () => {
+    expect(
+      summarize({
+        openapi: '3.0.0',
+        info,
+        paths: {
+          'x-an-extension-null': null,
+          'x-codegen-contextRoot': '/apis/registry/v2',
+          'x-an-extension-object': { get: { responses: {} } },
+          '/thing': { get: { responses: { default: { description: 'ok' } } } },
+        },
+      }),
+    ).toStrictEqual([['getThing', '/thing', 200, undefined]])
+  })
+})
+
 describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([

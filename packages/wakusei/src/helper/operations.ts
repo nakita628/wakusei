@@ -60,8 +60,8 @@ function makeName(method: HttpMethod, path: string) {
 }
 
 /** The first 2xx response the operation declares, else the method's conventional one. */
-function makeSuccessStatus(method: HttpMethod, responses: Operation['responses']) {
-  const declared = Object.keys(responses)
+function makeSuccessStatus(method: HttpMethod, responses: Operation['responses'] | undefined) {
+  const declared = Object.keys(responses ?? {})
     .map(Number)
     .find((status) => status >= 200 && status < 300)
   if (declared !== undefined) return declared
@@ -109,8 +109,10 @@ function makeOperationInfos(
         ),
       ).values(),
     ]
-    const successStatus = makeSuccessStatus(method, operation.responses)
-    const success = resolveRef(operation.responses[String(successStatus)], components?.responses)
+    // oas-truth types `responses` as required, but a document may leave it out of an operation.
+    const responses: Operation['responses'] | undefined = operation.responses
+    const successStatus = makeSuccessStatus(method, responses)
+    const success = resolveRef(responses?.[String(successStatus)], components?.responses)
     return [
       {
         method,
@@ -130,12 +132,16 @@ function makeOperationInfos(
   })
 }
 
-/** Every path operation, then every OAS 3.1 webhook served as `/<name>`. */
+/**
+ * Every path operation, then every OAS 3.1 webhook served as `/<name>`. oas-truth types `paths`
+ * as required, but a document that only has `webhooks` leaves it out. A key of `paths` that
+ * starts with `x-` is a specification extension, whose value can be anything, not a path.
+ */
 export function makeOperations(openapi: OpenAPI) {
-  const paths: { readonly [path: string]: PathItem } = openapi.paths
+  const paths: { readonly [path: string]: PathItem } | undefined = openapi.paths
   return [
-    ...Object.entries(paths).flatMap(([path, pathItem]) =>
-      makeOperationInfos(path, pathItem, openapi),
+    ...Object.entries(paths ?? {}).flatMap(([path, pathItem]) =>
+      path.startsWith('x-') ? [] : makeOperationInfos(path, pathItem, openapi),
     ),
     ...Object.entries(openapi.webhooks ?? {}).flatMap(([name, pathItem]) =>
       makeOperationInfos(`/${name}`, pathItem, openapi),
