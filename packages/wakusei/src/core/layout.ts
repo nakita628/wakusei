@@ -62,6 +62,8 @@ export type ClientConfig = {
   readonly baseUrl: BaseUrl
   readonly credentials?: 'include' | 'same-origin' | 'omit' | undefined
   readonly import?: string | undefined
+  /** Also export `orpc`, the TanStack Query utils of the client. */
+  readonly 'tanstack-query'?: boolean | undefined
 }
 
 /** One per-type `components.*` target after the config is written. */

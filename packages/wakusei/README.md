@@ -13,7 +13,7 @@ npm install -D wakusei
 - OpenAPI schemas to validation schemas (`zod` | `valibot` | `arktype`)
 - [oRPC](https://orpc.dev/) procedures with `@orpc/server` or `@orpc/contract`
 - Handler stubs with merge (preserves `.use()` middleware, handler bodies, `.callable()`)
-- A typed client of the contract over `OpenAPILink` (`client`, contract mode)
+- A typed client of the contract over `OpenAPILink` (`client`, contract mode), with its TanStack Query utils (`client['tanstack-query']`)
 - Vite plugin for automatic regeneration on spec changes
 
 ## Quick Start
@@ -169,11 +169,12 @@ export default defineConfig({
 // src/client.ts
 import { createORPCClient } from '@orpc/client'
 import type { ContractRouterClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi-client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 
 import { contract } from './contract'
 
-export type Client = ContractRouterClient<typeof contract>
+export type Client = JsonifiedClient<ContractRouterClient<typeof contract>>
 
 export const client: Client = createORPCClient(
   new OpenAPILink(contract, { url: process.env.API_URL! }),
@@ -194,6 +195,38 @@ const posts = await client.getPosts({ limit: 10 })
 | `{ env: 'API_URL', import: '@/env', name: 'env' }` | `env.API_URL`, with `env` from `@/env` |
 
 A fixed URL is not taken, since it differs between environments. `credentials` passes `credentials` to every `fetch`. The client needs `@orpc/client` and `@orpc/openapi-client` next to `@orpc/contract`. It imports the contract relatively (under `pathAlias` inside `<output>/src`). Set `client.import` to the package of the contract when the client is written into another package.
+
+### TanStack Query
+
+`'tanstack-query': true` also exports `orpc` from the client file: the [TanStack Query utils](https://orpc.dev/docs/integrations/tanstack-query) of the client.
+
+```ts
+// wakusei.config.ts
+client: { 'tanstack-query': true },
+```
+
+```ts
+// src/client.ts, after the client
+import { createTanstackQueryUtils } from '@orpc/tanstack-query'
+
+export const orpc = createTanstackQueryUtils(client)
+```
+
+```ts
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { orpc } from './client'
+
+const queryClient = useQueryClient()
+const posts = useQuery(orpc.getPosts.queryOptions({ input: { limit: 10 } }))
+const createPost = useMutation(
+  orpc.postPosts.mutationOptions({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.getPosts.key() }),
+  }),
+)
+```
+
+The utils build options and keys, not hooks, so they go with every TanStack Query adapter (React, Vue, Solid, Svelte, Angular). They need `@orpc/tanstack-query` and the adapter you use.
 
 ## Vite Plugin
 
@@ -262,6 +295,7 @@ export default defineConfig({
     // '/' (default, the origin of the page) | { env, source? } | { env, import, name? }
     baseUrl: { env: 'VITE_API_URL', source: 'import.meta.env' },
     credentials: 'include', // passed to every fetch
+    'tanstack-query': true, // also export orpc, the TanStack Query utils (default false)
     // import: '@packages/contract', // the contract's package, from another package
   },
 

@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { OpenAPIHandler } from '@orpc/openapi/fetch'
 import type { AnyRouter } from '@orpc/server'
+import { QueryClient } from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const generated = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '__generated__')
@@ -129,5 +130,38 @@ describe('zod-template client', () => {
       status: 'draft',
     })
     await expect(client.getPosts({ limit: 0 })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  })
+
+  it('fetches and mutates through the TanStack Query utils of the generated client', async () => {
+    const dir = path.join(generated, 'zod-template', 'src')
+    const router: AnyRouter = await import(
+      pathToFileURL(path.join(dir, 'handlers', 'index.ts')).href
+    )
+    const handler = new OpenAPIHandler(router)
+    vi.stubEnv('API_URL', 'http://localhost:3000')
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const { response } = await handler.handle(request)
+      return response ?? new Response(null, { status: 404 })
+    })
+    const { orpc } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
+    const queryClient = new QueryClient()
+    const options = orpc.getPosts.queryOptions({ input: { limit: 10, status: 'published' } })
+    expect(await queryClient.query(options)).toStrictEqual([
+      { id: 10, title: 'post', status: 'published' },
+    ])
+    // The query is cached under the key the utils hand out for the same input.
+    expect(
+      queryClient.getQueryData(
+        orpc.getPosts.queryKey({ input: { limit: 10, status: 'published' } }),
+      ),
+    ).toStrictEqual([{ id: 10, title: 'post', status: 'published' }])
+    const mutation = queryClient
+      .getMutationCache()
+      .build(queryClient, orpc.postPosts.mutationOptions())
+    expect(await mutation.execute({ title: 'hi' })).toStrictEqual({
+      id: 1,
+      title: 'hi',
+      status: 'draft',
+    })
   })
 })

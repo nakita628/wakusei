@@ -32,19 +32,25 @@ function makeUrl(baseUrl: BaseUrl) {
   return { imports: [], url: `${baseUrl.source ?? 'import.meta.env'}.${baseUrl.env}!` } as const
 }
 
-/** The client module: one `OpenAPILink` over the contract, and the client typed by it. */
+/**
+ * The client module: one `OpenAPILink` over the contract, and the client typed by it. With
+ * `tanstack-query`, the TanStack Query utils of that client are exported next to it as
+ * `orpc`, the name the oRPC guide gives them.
+ */
 export function makeClient(client: ClientConfig, contractSpecifier: string) {
   const { imports, url } = makeUrl(client.baseUrl)
   const fetch =
     client.credentials === undefined
       ? ''
       : `,fetch:(request,init)=>globalThis.fetch(request,{...init,credentials:'${client.credentials}'})`
+  const tanstackQuery = client['tanstack-query'] === true
   return [
     [
       "import{createORPCClient}from'@orpc/client'",
       "import type{ContractRouterClient}from'@orpc/contract'",
       "import type{JsonifiedClient}from'@orpc/openapi-client'",
       "import{OpenAPILink}from'@orpc/openapi-client/fetch'",
+      ...(tanstackQuery ? ["import{createTanstackQueryUtils}from'@orpc/tanstack-query'"] : []),
       `import{contract}from'${contractSpecifier}'`,
       ...imports,
     ].join('\n'),
@@ -52,6 +58,7 @@ export function makeClient(client: ClientConfig, contractSpecifier: string) {
     // back (a `Date` as a string), as the oRPC guide types such a client.
     'export type Client=JsonifiedClient<ContractRouterClient<typeof contract>>',
     `export const client:Client=createORPCClient(new OpenAPILink(contract,{url:${url}${fetch}}))`,
+    ...(tanstackQuery ? ['export const orpc=createTanstackQueryUtils(client)'] : []),
   ].join('\n\n')
 }
 
