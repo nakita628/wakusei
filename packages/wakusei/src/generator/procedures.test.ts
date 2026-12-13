@@ -160,6 +160,56 @@ describe('makeOperations on a sparse document', () => {
   })
 })
 
+/** Each path's procedure name. */
+function names(paths: { readonly [path: string]: unknown }) {
+  return Object.fromEntries(
+    summarize({ openapi: '3.0.0', info, paths }).map(([name, path]) => [path, name]),
+  )
+}
+
+describe('makeOperations on paths that spell the same name', () => {
+  const get = { get: { responses: {} } }
+
+  it('numbers the operations after the shortest path by length, whatever the document order', () => {
+    const expected = {
+      '/groups/{id}/epics': 'getGroupsIdEpics',
+      '/groups/{id}/epics/': 'getGroupsIdEpics2',
+      '/groups/{id}/-/epics': 'getGroupsIdEpics3',
+    }
+    expect(
+      names({ '/groups/{id}/-/epics': get, '/groups/{id}/epics/': get, '/groups/{id}/epics': get }),
+    ).toStrictEqual(expected)
+    expect(
+      names({ '/groups/{id}/epics': get, '/groups/{id}/epics/': get, '/groups/{id}/-/epics': get }),
+    ).toStrictEqual(expected)
+  })
+
+  it('orders paths of one length by how they sort', () => {
+    expect(names({ '/service_types': get, '/service-types': get })).toStrictEqual({
+      '/service-types': 'getServiceTypes',
+      '/service_types': 'getServiceTypes2',
+    })
+  })
+
+  it('skips a number another operation already spells', () => {
+    expect(names({ '/files': get, '/files/*': get, '/files2': get })).toStrictEqual({
+      '/files': 'getFiles',
+      '/files/*': 'getFiles3',
+      '/files2': 'getFiles2',
+    })
+  })
+
+  it('leaves the same path under another method alone', () => {
+    expect(
+      summarize({
+        openapi: '3.0.0',
+        info,
+        paths: { '/files': { get: { responses: {} }, post: { responses: {} } } },
+      }).map(([name]) => name),
+    ).toStrictEqual(['getFiles', 'postFiles'])
+  })
+})
+
 describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
