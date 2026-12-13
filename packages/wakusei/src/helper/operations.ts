@@ -139,14 +139,48 @@ function makeOperationInfos(
  */
 export function makeOperations(openapi: OpenAPI) {
   const paths: { readonly [path: string]: PathItem } | undefined = openapi.paths
-  return [
+  return makeUniqueNames([
     ...Object.entries(paths ?? {}).flatMap(([path, pathItem]) =>
       path.startsWith('x-') ? [] : makeOperationInfos(path, pathItem, openapi),
     ),
     ...Object.entries(openapi.webhooks ?? {}).flatMap(([name, pathItem]) =>
       makeOperationInfos(`/${name}`, pathItem, openapi),
     ),
-  ]
+  ])
+}
+
+/**
+ * A name is the method and the words of the path, so paths that differ only in what is not a
+ * word spell the same one: `/groups/{id}/epics` and `/groups/{id}/-/epics`, `/service-types`
+ * and `/service_types`, `/file` and `/file/*`, a path and the same path with a trailing `/`.
+ * Each name is an export and a key of the contract, so every operation after the first of such
+ * a group gets a number: `getGroupsIdEpics`, `getGroupsIdEpics2`.
+ *
+ * The first is the shortest path, then the one that sorts first, not the first in the
+ * document: reordering the document must not hand one operation's name, and with it the
+ * handler already written under that name, to another. A number is skipped when another
+ * operation already spells that name (`/groups/{id}/epics2`).
+ */
+function makeUniqueNames(operations: readonly OperationInfo[]): readonly OperationInfo[] {
+  const groups = Map.groupBy(operations, (operation) => operation.name)
+  if (groups.size === operations.length) return operations
+  const taken = new Set(groups.keys())
+  const renamed = new Map<OperationInfo, string>()
+  for (const [name, group] of groups) {
+    const rest = group
+      .toSorted((a, b) => a.path.length - b.path.length || (a.path < b.path ? -1 : 1))
+      .slice(1)
+    let suffix = 2
+    for (const operation of rest) {
+      while (taken.has(`${name}${suffix}`)) suffix += 1
+      taken.add(`${name}${suffix}`)
+      renamed.set(operation, `${name}${suffix}`)
+    }
+  }
+  return operations.map((operation) => {
+    const name = renamed.get(operation)
+    return name === undefined ? operation : { ...operation, name }
+  })
 }
 
 /**
