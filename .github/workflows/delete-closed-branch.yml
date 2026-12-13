@@ -4,13 +4,16 @@ name: Delete closed branch
 # by the repository setting "Automatically delete head branches" (delete_branch_on_merge), which
 # has no counterpart for a pull request that is only closed.
 #
-# `pull_request_target` is the trigger zizmor warns about because it hands a write token to a
-# workflow run for a pull request from a fork. Here nothing is checked out and no code from the
-# pull request runs: the job only deletes a branch of this repository through the API, and skips
-# a pull request from a fork, the default branch, and a branch another open pull request is based
-# on (deleting it would close that pull request).
+# The trigger is `pull_request`, not `pull_request_target`: since 2 December 2026 GitHub blocks
+# `pull_request_target` in public repositories unless an Actions event policy allows it, and every
+# run ended in `startup_failure` with no job. `pull_request` gives the token of a pull request
+# from a fork read access only, which is fine: the job skips a fork, along with the default branch
+# and a branch another open pull request is based on (deleting it would close that pull request).
+# Nothing is checked out and no code from the pull request runs; the job only deletes a branch of
+# this repository through the API. One thing is lost: GitHub starts no `pull_request` run for a
+# pull request with merge conflicts, so the branch of one closed in that state stays.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
+  pull_request:
     types: [closed]
 
 permissions: {}
