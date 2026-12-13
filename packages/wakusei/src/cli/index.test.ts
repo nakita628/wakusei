@@ -180,9 +180,9 @@ export const contract = {
     const result = await runCli(['spec.txt'])
 
     expect(result.ok).toBe(false)
-    expect(result.stderr.includes('an OpenAPI (.yaml, .json) or TypeSpec (.tsp) document')).toBe(
-      true,
-    )
+    expect(
+      result.stderr.includes('an OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document'),
+    ).toBe(true)
   })
 
   it('rejects a --config file that does not exist', async () => {

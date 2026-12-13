@@ -4,10 +4,10 @@ import type { PlatformError } from 'effect'
 import { Console, Effect, FileSystem, Ref, Result, Stream } from 'effect'
 
 import type { Config } from '../config/index.js'
-import { readConfig } from '../config/index.js'
+import { isRemoteInput, readConfig } from '../config/index.js'
 
 /** Extensions a change has to carry to be worth regenerating for. */
-const INPUT_EXTENSIONS = ['.yaml', '.json', '.tsp'] as const
+const INPUT_EXTENSIONS = ['.yaml', '.yml', '.json', '.tsp'] as const
 
 /** The line a finished run reports, in one-shot and config mode alike. */
 export function makeReport(config: Config) {
@@ -37,7 +37,8 @@ export function runConfigPass(configPath: string, reload: boolean) {
  * which answers with the directory of the input document the config now names.
  *
  * `undefined` means the pass did not get far enough to say — the config is missing, will
- * not import, or does not validate. The loop keeps watching the config either way.
+ * not import, or does not validate — or the input is an http(s) URL, which has no directory
+ * to watch. The loop keeps watching the config either way.
  */
 export function reportConfigPass(configPath: string, reload: boolean) {
   return Effect.gen(function* () {
@@ -47,6 +48,7 @@ export function reportConfigPass(configPath: string, reload: boolean) {
       return undefined
     }
     yield* Console.log(result.success.report)
+    if (isRemoteInput(result.success.config.input)) return undefined
     return path.dirname(path.resolve(process.cwd(), result.success.config.input))
   })
 }

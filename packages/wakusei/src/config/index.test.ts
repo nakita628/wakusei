@@ -6,7 +6,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
-import { ConfigError, defineConfig, parseConfig, readConfig } from './index.js'
+import { ConfigError, defineConfig, isRemoteInput, parseConfig, readConfig } from './index.js'
 
 const base = { input: 'openapi.yaml', mode: 'server', output: './out' } as const
 
@@ -75,7 +75,15 @@ describe('parseConfig', () => {
     expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
   })
 
-  it.each(['openapi.yaml', 'openapi.json', 'main.tsp'])('accepts %s as input', async (input) => {
+  it.each([
+    'openapi.yaml',
+    'openapi.yml',
+    'openapi.json',
+    'main.tsp',
+    'https://example.com/spec/shop.yml',
+    'https://api.example.com/api/v1-json',
+    'http://localhost:3000/openapi',
+  ])('accepts %s as input', async (input) => {
     expect(await parse({ ...base, input })).toStrictEqual({ ...base, input, ...defaults })
   })
 
@@ -222,9 +230,14 @@ describe('parseConfig', () => {
       'output: Expected a value with a length of at least 1',
     ],
     [
-      'an input that is not .yaml/.json/.tsp',
+      'an input that is not .yaml/.yml/.json/.tsp',
       { ...base, input: 'openapi.txt' },
-      'input: must be .yaml | .json | .tsp',
+      'input: must be .yaml | .yml | .json | .tsp, or an http(s) URL',
+    ],
+    [
+      'an input that is a URL of another scheme',
+      { ...base, input: 'ftp://example.com/openapi' },
+      'input: must be .yaml | .yml | .json | .tsp, or an http(s) URL',
     ],
     [
       'an unknown schema library',
@@ -428,6 +441,17 @@ describe('parseConfig', () => {
     ],
   ])('rejects %s', async (_, config, message) => {
     expect(await parseError(config)).toBe(`Invalid config: ${message}`)
+  })
+})
+
+describe('isRemoteInput', () => {
+  it.each([
+    ['https://example.com/openapi.yml', true],
+    ['http://localhost:3000/openapi', true],
+    ['openapi.yaml', false],
+    ['./https/openapi.json', false],
+  ])('%s → %s', (input, expected) => {
+    expect(isRemoteInput(input)).toBe(expected)
   })
 })
 
