@@ -154,7 +154,10 @@ export const getPosts = os
     z.object({
       limit: z
         .preprocess(
-          (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
           z.number().int().min(1).max(100),
         )
         .exactOptional(),
@@ -174,7 +177,8 @@ export const getPostsPostId = os
   .input(
     z.object({
       postId: z.preprocess(
-        (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
         z.number().int().min(1),
       ),
     }),
@@ -187,7 +191,8 @@ export const deletePostsPostId = os
   .input(
     z.object({
       postId: z.preprocess(
-        (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
         z.number().int().min(1),
       ),
     }),
@@ -266,7 +271,7 @@ export const getPosts = os
           v.string(),
           v.regex(/^-?(?:0|[1-9]\\d*)$/),
           v.metadata({ type: 'integer', minimum: 1, maximum: 100 }),
-          v.transform((input) => Number(input)),
+          v.transform((input) => globalThis.Number(input)),
           v.number(),
           v.safeInteger(),
           v.minValue(1),
@@ -292,7 +297,7 @@ export const getPostsPostId = os
         v.string(),
         v.regex(/^-?(?:0|[1-9]\\d*)$/),
         v.metadata({ type: 'integer', minimum: 1 }),
-        v.transform((input) => Number(input)),
+        v.transform((input) => globalThis.Number(input)),
         v.number(),
         v.safeInteger(),
         v.minValue(1),
@@ -310,7 +315,7 @@ export const deletePostsPostId = os
         v.string(),
         v.regex(/^-?(?:0|[1-9]\\d*)$/),
         v.metadata({ type: 'integer', minimum: 1 }),
-        v.transform((input) => Number(input)),
+        v.transform((input) => globalThis.Number(input)),
         v.number(),
         v.safeInteger(),
         v.minValue(1),
@@ -333,8 +338,10 @@ export const getPosts = os
     type({
       'limit?': type('string')
         .pipe((data, ctx) => {
-          const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? Number(data) : Number.NaN
-          return Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          const value = /^-?(?:0|[1-9]\\d*)$/.test(data)
+            ? globalThis.Number(data)
+            : globalThis.Number.NaN
+          return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
         })
         .to('number.integer >= 1 & number.integer <= 100'),
     }),
@@ -354,8 +361,10 @@ export const getPostsPostId = os
     type({
       postId: type('string')
         .pipe((data, ctx) => {
-          const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? Number(data) : Number.NaN
-          return Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          const value = /^-?(?:0|[1-9]\\d*)$/.test(data)
+            ? globalThis.Number(data)
+            : globalThis.Number.NaN
+          return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
         })
         .to('number.integer >= 1'),
     }),
@@ -369,8 +378,10 @@ export const deletePostsPostId = os
     type({
       postId: type('string')
         .pipe((data, ctx) => {
-          const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? Number(data) : Number.NaN
-          return Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          const value = /^-?(?:0|[1-9]\\d*)$/.test(data)
+            ? globalThis.Number(data)
+            : globalThis.Number.NaN
+          return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
         })
         .to('number.integer >= 1'),
     }),
@@ -603,7 +614,9 @@ export const contract = {
         limit: z
           .preprocess(
             (val) =>
-              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val,
+              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
             z.number().int().min(1).max(100),
           )
           .exactOptional(),
@@ -619,7 +632,10 @@ export const contract = {
     .input(
       z.object({
         postId: z.preprocess(
-          (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
           z.number().int().min(1),
         ),
       }),
@@ -630,7 +646,10 @@ export const contract = {
     .input(
       z.object({
         postId: z.preprocess(
-          (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
           z.number().int().min(1),
         ),
       }),
@@ -731,6 +750,27 @@ export const client: Client = createORPCClient(
   }),
 )
 `)
+  })
+
+  it('exports the TanStack Query utils of the client with tanstack-query', async () => {
+    await generate({ mode: 'contract', client: { 'tanstack-query': true } })
+    expect(read('src/client.ts'))
+      .toBe(`${header}import { createTanstackQueryUtils } from '@orpc/tanstack-query'
+import { contract } from './contract'
+
+export type Client = JsonifiedClient<ContractRouterClient<typeof contract>>
+
+export const client: Client = createORPCClient(
+  new OpenAPILink(contract, { url: () => globalThis.location.origin }),
+)
+
+export const orpc = createTanstackQueryUtils(client)
+`)
+  })
+
+  it('writes no TanStack Query utils when tanstack-query is off', async () => {
+    await generate({ mode: 'contract', client: { 'tanstack-query': false } })
+    expect(read('src/client.ts')).not.toContain('tanstack')
   })
 
   it('reads the base URL from import.meta.env by default', async () => {
@@ -897,7 +937,8 @@ export const NotFoundResponse = {
     expect(read('src/components/parameters.ts')).toBe(`import * as z from 'zod'
 
 export const LimitParamsSchema = z.preprocess(
-  (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+  (val) =>
+    typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
   z.number().int(),
 )
 `)
@@ -1045,7 +1086,8 @@ export const NotFoundResponse = {
     expect(read('src/parameters/limit.ts')).toBe(`import * as z from 'zod'
 
 export const LimitParamsSchema = z.preprocess(
-  (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+  (val) =>
+    typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
   z.number().int(),
 )
 
@@ -1082,7 +1124,8 @@ export const NotFoundResponse = {
     expect(read('src/parameters.ts')).toBe(`import * as z from 'zod'
 
 export const LimitParamsSchema = z.preprocess(
-  (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),
+  (val) =>
+    typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
   z.number().int(),
 )
 `)
@@ -1141,7 +1184,7 @@ describe('merge', () => {
     )
     await generate({})
     const second = read('src/handlers/posts.ts')
-    expect(second.split('\n').slice(0, 24)).toStrictEqual([
+    expect(second.split('\n').slice(0, 27)).toStrictEqual([
       "import { os } from '@orpc/server'",
       "import * as z from 'zod'",
       "import { CreatePostSchema, PostSchema } from '../components'",
@@ -1154,7 +1197,10 @@ describe('merge', () => {
       '    z.object({',
       '      limit: z',
       '        .preprocess(',
-      "          (val) => (typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? Number(val) : val),",
+      '          (val) =>',
+      "            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)",
+      '              ? globalThis.Number(val)',
+      '              : val,',
       '          z.number().int().min(1).max(100),',
       '        )',
       '        .exactOptional(),',

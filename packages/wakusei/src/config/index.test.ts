@@ -60,6 +60,11 @@ describe('parseConfig', () => {
     expect(await parse(config)).toStrictEqual({ ...config, ...defaults, client: { baseUrl: '/' } })
   })
 
+  it('accepts the TanStack Query utils of a client', async () => {
+    const config = { ...base, mode: 'contract', client: { baseUrl: '/', 'tanstack-query': true } }
+    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+  })
+
   it.each([
     { env: 'VITE_API_URL' },
     { env: 'API_URL', source: 'process.env' },
@@ -250,7 +255,7 @@ describe('parseConfig', () => {
         mode: 'contract',
         client: { baseUrl: { env: 'API_URL', import: '@/env', name: 'contract' } },
       },
-      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, ContractRouterClient, OpenAPILink)',
+      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, ContractRouterClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
     ],
     [
       'an unknown client base URL source',
@@ -270,6 +275,11 @@ describe('parseConfig', () => {
       'a client base URL name without import',
       { ...base, mode: 'contract', client: { baseUrl: { env: 'API_URL', name: 'env' } } },
       'client.baseUrl: name goes with { env, import }: it is the export of import to read env from',
+    ],
+    [
+      'TanStack Query utils that are not a flag',
+      { ...base, mode: 'contract', client: { 'tanstack-query': 'true' } },
+      'client.tanstack-query: Expected boolean',
     ],
     [
       'an unknown client credentials mode',

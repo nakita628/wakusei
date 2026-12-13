@@ -35,20 +35,20 @@ describe('makeSchemaDeclarations', () => {
   it('valibot: annotates recursive declarations with GenericSchema over a | undefined helper', () => {
     expect(codes('valibot')).toStrictEqual([
       'export const TagSchema=v.string()\n\nexport type TagSchema=v.InferOutput<typeof TagSchema>',
-      'export const PetSchema=v.object({name:v.string(),tag:v.optional(TagSchema)})\n\nexport type PetSchema=v.InferOutput<typeof PetSchema>',
-      'type NodeType={"children"?:(NodeType)[]|undefined}\n\nexport const NodeSchema:v.GenericSchema<NodeType>=v.partial(v.object({children:v.array(v.lazy(() => NodeSchema))}))\n\nexport type NodeSchema=v.InferOutput<typeof NodeSchema>',
-      'type AType={"b"?:v.InferOutput<typeof BSchema>|undefined}\n\nexport const ASchema:v.GenericSchema<AType>=v.partial(v.object({b:v.lazy(() => BSchema)}))\n\nexport type ASchema=v.InferOutput<typeof ASchema>',
-      'type BType={"a"?:v.InferOutput<typeof ASchema>|undefined}\n\nexport const BSchema:v.GenericSchema<BType>=v.partial(v.object({a:v.lazy(() => ASchema)}))\n\nexport type BSchema=v.InferOutput<typeof BSchema>',
+      'export const PetSchema=v.object({name:v.string(),tag:v.exactOptional(TagSchema)})\n\nexport type PetSchema=v.InferOutput<typeof PetSchema>',
+      'type NodeType={"children"?:(NodeType)[]|undefined}\n\nexport const NodeSchema:v.GenericSchema<NodeType>=v.object({children:v.exactOptional(v.array(v.lazy(() => NodeSchema)))})\n\nexport type NodeSchema=v.InferOutput<typeof NodeSchema>',
+      'type AType={"b"?:v.InferOutput<typeof BSchema>|undefined}\n\ntype AInput={"b"?:v.InferInput<typeof BSchema>|undefined}\n\nexport const ASchema:v.GenericSchema<AInput,AType>=v.object({b:v.exactOptional(v.lazy(() => BSchema))})\n\nexport type ASchema=v.InferOutput<typeof ASchema>',
+      'type BType={"a"?:v.InferOutput<typeof ASchema>|undefined}\n\ntype BInput={"a"?:v.InferInput<typeof ASchema>|undefined}\n\nexport const BSchema:v.GenericSchema<BInput,BType>=v.object({a:v.exactOptional(v.lazy(() => ASchema))})\n\nexport type BSchema=v.InferOutput<typeof BSchema>',
     ])
   })
 
   it('arktype: gives each cycle one scope container', () => {
     expect(codes('arktype')).toStrictEqual([
       'export const TagSchema=type("string")\n\nexport type TagSchema=typeof TagSchema.infer',
-      'export const PetSchema=type({name:"string","tag?":TagSchema})\n\nexport type PetSchema=typeof PetSchema.infer',
-      'export const NodeSchema=scope({NodeSchema:{"children?":"NodeSchema[]"}}).export().NodeSchema\n\nexport type NodeSchema=typeof NodeSchema.infer',
-      'export const ASchema=scope({BSchema:{"a?":"ASchema"},ASchema:{"b?":"BSchema"}}).export().ASchema\n\nexport type ASchema=typeof ASchema.infer',
-      'export const BSchema=scope({BSchema:{"a?":"ASchema"},ASchema:{"b?":"BSchema"}}).export().BSchema\n\nexport type BSchema=typeof BSchema.infer',
+      'export const PetSchema=type({name:"string","tag?":TagSchema}).and(type("object").narrow((data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")))\n\nexport type PetSchema=typeof PetSchema.infer',
+      'export const NodeSchema=scope({NodeSchema:[{"children?":"NodeSchema[]"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().NodeSchema\n\nexport type NodeSchema=typeof NodeSchema.infer',
+      'export const ASchema=scope({BSchema:[{"a?":"ASchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]],ASchema:[{"b?":"BSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().ASchema\n\nexport type ASchema=typeof ASchema.infer',
+      'export const BSchema=scope({BSchema:[{"a?":"ASchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]],ASchema:[{"b?":"BSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().BSchema\n\nexport type BSchema=typeof BSchema.infer',
     ])
   })
 
@@ -65,7 +65,7 @@ describe('makeSchemaDeclarations', () => {
     }
     expect(makeSchemaDeclarations(tagged as never, 'arktype').map((d) => d.code)).toStrictEqual([
       'export const TagSchema=type("string")\n\nexport type TagSchema=typeof TagSchema.infer',
-      'export const NodeSchema=scope({TagSchema:TagSchema,NodeSchema:{"tag?":"TagSchema","next?":"NodeSchema"}}).export().NodeSchema\n\nexport type NodeSchema=typeof NodeSchema.infer',
+      'export const NodeSchema=scope({TagSchema:TagSchema,NodeSchema:[{"tag?":"TagSchema","next?":"NodeSchema"},"&",["object",":",(data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")]]}).export().NodeSchema\n\nexport type NodeSchema=typeof NodeSchema.infer',
     ])
   })
 

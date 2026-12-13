@@ -275,7 +275,10 @@ const CLIENT_OWN_NAMES = [
   'contract',
   'createORPCClient',
   'ContractRouterClient',
+  'JsonifiedClient',
   'OpenAPILink',
+  'orpc',
+  'createTanstackQueryUtils',
 ]
 
 const ClientSchema = Schema.Struct({
@@ -379,12 +382,21 @@ const ClientSchema = Schema.Struct({
       examples: ['@packages/contract'],
     }),
   ),
+  'tanstack-query': Schema.optionalKey(
+    Schema.Boolean.annotate({
+      title: 'TanStack Query utils',
+      description:
+        'Also export `orpc`, the TanStack Query utils of the client (`createTanstackQueryUtils(client)` of `@orpc/tanstack-query`): `orpc.<operation>.queryOptions()`, `.mutationOptions()`, `.key()`. They work with every TanStack Query adapter.',
+      examples: [true],
+    }),
+  ),
 }).annotate({
   title: 'Typed client',
   description:
-    'An oRPC client of the contract over `OpenAPILink`, exported as `client` with its type as `Client`. Rejected in server mode.',
+    'An oRPC client of the contract over `OpenAPILink`, exported as `client` with its type as `Client`. With `tanstack-query`, its TanStack Query utils are exported as `orpc`. Rejected in server mode.',
   examples: [
     { output: 'src/client.ts', baseUrl: '/' },
+    { baseUrl: '/', 'tanstack-query': true },
     { output: 'src/client.ts', baseUrl: { env: 'API_URL', source: 'process.env' } },
     {
       output: '../web/src/client.ts',

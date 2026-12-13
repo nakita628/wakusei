@@ -2,10 +2,10 @@
 
 The same todo API from one `openapi.yaml`, in each generation mode.
 
-| Example         | Mode                           | You write                                                               |
-| --------------- | ------------------------------ | ----------------------------------------------------------------------- |
-| `todo-server`   | `server`                       | The handler bodies in `src/handlers`, the store, the server             |
-| `todo-contract` | `contract` + template + client | The same; `src/client.ts`, a client typed by the contract, is generated |
+| Example         | Mode                           | You write                                                                                                     |
+| --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `todo-server`   | `server`                       | The handler bodies in `src/handlers`, the store, the server                                                   |
+| `todo-contract` | `contract` + template + client | The same; `src/client.ts`, a client typed by the contract and its TanStack Query utils (`orpc`), is generated |
 
 ```bash
 vp run wakusei#build   # once, at the repository root
