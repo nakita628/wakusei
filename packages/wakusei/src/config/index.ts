@@ -291,7 +291,6 @@ const EnvironmentVariableSchema = Schema.String.check(
  */
 const CLIENT_OWN_NAMES = [
   'client',
-  'Client',
   'contract',
   'createORPCClient',
   'RouterContractClient',
@@ -306,8 +305,8 @@ const ClientSchema = Schema.Struct({
     TypeScriptPathSchema.annotate({
       title: 'Client output file',
       description:
-        'Where the client is written, resolved against `output` (the working directory when `output` is a `.ts` file). Defaults to `src/client.ts`.',
-      examples: ['src/client.ts'],
+        'Where the client is written, resolved against `output` (the working directory when `output` is a `.ts` file). Defaults to `src/lib/client.ts`. A client that is there is kept: only what the config decides is written into it.',
+      examples: ['src/lib/client.ts'],
     }),
   ),
   baseUrl: Schema.Union([
@@ -375,7 +374,7 @@ const ClientSchema = Schema.Struct({
     .annotate({
       title: 'Base URL',
       description:
-        'The `url` of the `OpenAPILink`. `/` (the default) is the origin of the page, `location.origin`, read on every request. `{ env }` reads an environment variable, `import.meta.env.VITE_API_URL!` or `process.env.API_URL!` with `source: "process.env"`. `{ env, import }` reads a property of an environment object a module of yours exports, `env.API_URL` from `@/env`.',
+        'The `url` of the `OpenAPILink`. `/` (the default) writes no `origin`: the link takes the origin of the page. `{ env }` reads an environment variable, `import.meta.env.VITE_API_URL!` or `process.env.API_URL!` with `source: "process.env"`. `{ env, import }` reads a property of an environment object a module of yours exports, `env.API_URL` from `@/env`.',
       examples: [
         '/',
         { env: 'VITE_API_URL', source: 'import.meta.env' },
@@ -413,13 +412,13 @@ const ClientSchema = Schema.Struct({
 }).annotate({
   title: 'Typed client',
   description:
-    'An oRPC client of the contract over `OpenAPILink`, exported as `client` with its type as `Client`. With `tanstack-query`, its TanStack Query utils are exported as `orpc`. Rejected in server mode.',
+    'An oRPC client of the contract over `OpenAPILink`, exported as `client`. With `tanstack-query`, its TanStack Query utils are exported as `orpc`. Rejected in server mode.',
   examples: [
-    { output: 'src/client.ts', baseUrl: '/' },
+    { output: 'src/lib/client.ts', baseUrl: '/' },
     { baseUrl: '/', 'tanstack-query': true },
-    { output: 'src/client.ts', baseUrl: { env: 'API_URL', source: 'process.env' } },
+    { output: 'src/lib/client.ts', baseUrl: { env: 'API_URL', source: 'process.env' } },
     {
-      output: '../web/src/client.ts',
+      output: '../web/src/lib/client.ts',
       baseUrl: '/',
       import: '@packages/api',
       credentials: 'include',

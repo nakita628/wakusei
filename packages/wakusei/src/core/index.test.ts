@@ -873,15 +873,13 @@ import type { JsonifiedClient } from '@orpc/openapi'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 `
 
-  it('writes a client of the contract that calls the origin of the page', async () => {
+  it('writes a client of the contract into src/lib, with no origin: the link takes that of the page', async () => {
     await generate({ mode: 'contract', client: {} })
-    expect(listFiles('src')).toStrictEqual(['client.ts', 'components/index.ts', 'contract.ts'])
-    expect(read('src/client.ts')).toBe(`${header}import { contract } from './contract'
+    expect(listFiles('src')).toStrictEqual(['components/index.ts', 'contract.ts', 'lib/client.ts'])
+    expect(read('src/lib/client.ts')).toBe(`${header}import { contract } from '../contract'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
-  new OpenAPILink(contract, { origin: () => globalThis.location.origin }),
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract),
 )
 `)
   })
@@ -891,11 +889,9 @@ export const client: Client = createORPCClient(
       mode: 'contract',
       client: { baseUrl: { env: 'API_URL', source: 'process.env' }, credentials: 'include' },
     })
-    expect(read('src/client.ts')).toBe(`${header}import { contract } from './contract'
+    expect(read('src/lib/client.ts')).toBe(`${header}import { contract } from '../contract'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
   new OpenAPILink(contract, {
     origin: process.env.API_URL!,
     fetch: (url, init) => globalThis.fetch(url, { ...init, credentials: 'include' }),
@@ -906,14 +902,12 @@ export const client: Client = createORPCClient(
 
   it('exports the TanStack Query utils of the client with tanstack-query', async () => {
     await generate({ mode: 'contract', client: { 'tanstack-query': true } })
-    expect(read('src/client.ts'))
+    expect(read('src/lib/client.ts'))
       .toBe(`${header}import { createTanstackQueryUtils } from '@orpc/tanstack-query'
-import { contract } from './contract'
+import { contract } from '../contract'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
-  new OpenAPILink(contract, { origin: () => globalThis.location.origin }),
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract),
 )
 
 export const orpc = createTanstackQueryUtils(client)
@@ -922,12 +916,12 @@ export const orpc = createTanstackQueryUtils(client)
 
   it('writes no TanStack Query utils when tanstack-query is off', async () => {
     await generate({ mode: 'contract', client: { 'tanstack-query': false } })
-    expect(read('src/client.ts')).not.toContain('tanstack')
+    expect(read('src/lib/client.ts')).not.toContain('tanstack')
   })
 
   it('reads the base URL from import.meta.env by default', async () => {
     await generate({ mode: 'contract', client: { baseUrl: { env: 'VITE_API_URL' } } })
-    expect(read('src/client.ts')).toContain(
+    expect(read('src/lib/client.ts')).toContain(
       'new OpenAPILink(contract, { origin: import.meta.env.VITE_API_URL! })',
     )
   })
@@ -937,12 +931,10 @@ export const orpc = createTanstackQueryUtils(client)
       mode: 'contract',
       client: { baseUrl: { env: 'API_URL', import: '../env', name: 'config' } },
     })
-    expect(read('src/client.ts')).toBe(`${header}import { contract } from './contract'
+    expect(read('src/lib/client.ts')).toBe(`${header}import { contract } from '../contract'
 import { config } from '../env'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
   new OpenAPILink(contract, { origin: config.API_URL }),
 )
 `)
@@ -955,8 +947,8 @@ export const client: Client = createORPCClient(
 
   it('imports the contract of a single file relatively', async () => {
     await generate({ mode: 'contract', output: 'src/api.ts', client: {} })
-    expect(listFiles('src')).toStrictEqual(['api.ts', 'client.ts'])
-    expect(read('src/client.ts').split('\n')[4]).toBe("import { contract } from './api'")
+    expect(listFiles('src')).toStrictEqual(['api.ts', 'lib/client.ts'])
+    expect(read('src/lib/client.ts').split('\n')[4]).toBe("import { contract } from '../api'")
   })
 
   it('imports the contract by client.import from another package', async () => {
@@ -977,7 +969,67 @@ export const client: Client = createORPCClient(
       'openapi: 3.1.0\ninfo:\n  title: Empty\n  version: 1.0.0\npaths: {}\n',
     )
     await generate({ mode: 'contract', client: {} })
-    expect(fs.existsSync('src/client.ts')).toBe(false)
+    expect(fs.existsSync('src/lib/client.ts')).toBe(false)
+  })
+
+  it('keeps what was written into the client, and writes what the config sets', async () => {
+    await generate({ mode: 'contract', client: {} })
+    fs.writeFileSync(
+      'src/lib/client.ts',
+      read('src/lib/client.ts')
+        .replace(
+          "import { createORPCClient } from '@orpc/client'",
+          "// The client of the page.\nimport { createORPCClient, onError } from '@orpc/client'\nimport { token } from './auth'",
+        )
+        .replace(
+          'new OpenAPILink(contract)',
+          'new OpenAPILink(contract, {\n    // Sent with every request.\n    headers: () => ({ authorization: token() }),\n    interceptors: [onError(console.error)],\n  })',
+        ),
+    )
+    await generate({
+      mode: 'contract',
+      client: { baseUrl: { env: 'API_URL', source: 'process.env' }, 'tanstack-query': true },
+    })
+    expect(read('src/lib/client.ts')).toBe(`// The client of the page.
+import { createORPCClient, onError } from '@orpc/client'
+import { token } from './auth'
+import type { RouterContractClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi'
+import { OpenAPILink } from '@orpc/openapi/fetch'
+import { contract } from '../contract'
+import { createTanstackQueryUtils } from '@orpc/tanstack-query'
+
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract, {
+    origin: process.env.API_URL!,
+    // Sent with every request.
+    headers: () => ({ authorization: token() }),
+    interceptors: [onError(console.error)],
+  }),
+)
+
+export const orpc = createTanstackQueryUtils(client)
+`)
+    const merged = read('src/lib/client.ts')
+    await generate({
+      mode: 'contract',
+      client: { baseUrl: { env: 'API_URL', source: 'process.env' }, 'tanstack-query': true },
+    })
+    expect(read('src/lib/client.ts')).toBe(merged)
+  })
+
+  it('writes the client anew when the file no longer holds one', async () => {
+    fs.mkdirSync('src/lib', { recursive: true })
+    fs.writeFileSync('src/lib/client.ts', 'export const nothing = 1\n')
+    await generate({ mode: 'contract', client: {} })
+    expect(read('src/lib/client.ts')).toContain('new OpenAPILink(contract)')
+  })
+
+  it('leaves a client that does not parse as it is', async () => {
+    fs.mkdirSync('src/lib', { recursive: true })
+    fs.writeFileSync('src/lib/client.ts', 'export const client = createORPCClient(\n')
+    await generate({ mode: 'contract', client: {} })
+    expect(read('src/lib/client.ts')).toBe('export const client = createORPCClient(\n')
   })
 })
 

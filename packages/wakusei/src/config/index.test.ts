@@ -268,7 +268,7 @@ describe('parseConfig', () => {
         mode: 'contract',
         client: { baseUrl: { env: 'API_URL', import: '@/env', name: 'contract' } },
       },
-      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, RouterContractClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
+      'client.baseUrl.name: must not be a name the client file binds itself (client, contract, createORPCClient, RouterContractClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
     ],
     [
       'an unknown client base URL source',
@@ -523,7 +523,9 @@ describe('readConfig', () => {
   })
 
   it('reports a config that does not validate', async () => {
-    useTmpDir({ 'wakusei.config.ts': "export default { input: 'openapi.yaml', mode: 'server' }\n" })
+    useTmpDir({
+      'wakusei.config.ts': "export default { input: 'openapi.yaml', mode: 'server' }\n",
+    })
     expect(await read()).toStrictEqual(
       new ConfigError({ message: 'Invalid config: output: Missing key' }),
     )

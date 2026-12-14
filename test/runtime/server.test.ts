@@ -120,7 +120,7 @@ describe('zod-template client', () => {
       const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
-    const { client } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
+    const { client } = await import(pathToFileURL(path.join(dir, 'lib', 'client.ts')).href)
     expect(await client.getPosts({ limit: 10, status: 'published' })).toStrictEqual([
       { id: 10, title: 'post', status: 'published' },
     ])
@@ -143,7 +143,7 @@ describe('zod-template client', () => {
       const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
-    const { orpc } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
+    const { orpc } = await import(pathToFileURL(path.join(dir, 'lib', 'client.ts')).href)
     const queryClient = new QueryClient()
     const options = orpc.getPosts.queryOptions({ input: { limit: 10, status: 'published' } })
     expect(await queryClient.query(options)).toStrictEqual([
