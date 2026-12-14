@@ -13,7 +13,7 @@ import { schemaRefToName } from 'oas-truth'
 /** The methods an oRPC route can declare. */
 const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch'] as const
 
-export type HttpMethod = (typeof HTTP_METHODS)[number]
+type HttpMethod = (typeof HTTP_METHODS)[number]
 
 /** One procedure: an operation with its references resolved and its success response chosen. */
 export type OperationInfo = {
@@ -109,8 +109,7 @@ function makeOperationInfos(
         ),
       ).values(),
     ]
-    // oas-truth types `responses` as required, but a document may leave it out of an operation.
-    const responses: Operation['responses'] | undefined = operation.responses
+    const responses = operation.responses
     const successStatus = makeSuccessStatus(method, responses)
     const success = resolveRef(responses?.[String(successStatus)], components?.responses)
     return [
@@ -132,17 +131,25 @@ function makeOperationInfos(
   })
 }
 
+/** Whether a key of `paths` is a path: one that starts with `x-` is a specification extension. */
+function isPath(key: string): key is `/${string}` {
+  return key.startsWith('/')
+}
+
 /**
- * Every path operation, then every OAS 3.1 webhook served as `/<name>`. oas-truth types `paths`
- * as required, but a document that only has `webhooks` leaves it out. A key of `paths` that
- * starts with `x-` is a specification extension, whose value can be anything, not a path.
+ * Every path operation, then every OAS 3.1 webhook served as `/<name>`. A document that only
+ * has `webhooks` leaves `paths` out, and a key of `paths` that starts with `x-` is a
+ * specification extension, whose value can be anything, not a path.
  */
 export function makeOperations(openapi: OpenAPI) {
-  const paths: { readonly [path: string]: PathItem } | undefined = openapi.paths
+  const paths = openapi.paths ?? {}
   return makeUniqueNames([
-    ...Object.entries(paths ?? {}).flatMap(([path, pathItem]) =>
-      path.startsWith('x-') ? [] : makeOperationInfos(path, pathItem, openapi),
-    ),
+    ...Object.keys(paths)
+      .filter(isPath)
+      .flatMap((path) => {
+        const pathItem = paths[path]
+        return pathItem === undefined ? [] : makeOperationInfos(path, pathItem, openapi)
+      }),
     ...Object.entries(openapi.webhooks ?? {}).flatMap(([name, pathItem]) =>
       makeOperationInfos(`/${name}`, pathItem, openapi),
     ),
@@ -168,7 +175,13 @@ function makeUniqueNames(operations: readonly OperationInfo[]): readonly Operati
   const renamed = new Map<OperationInfo, string>()
   for (const [name, group] of groups) {
     const rest = group
-      .toSorted((a, b) => a.path.length - b.path.length || (a.path < b.path ? -1 : 1))
+      .toSorted((a, b) =>
+        a.path.length === b.path.length
+          ? a.path < b.path
+            ? -1
+            : 1
+          : a.path.length - b.path.length,
+      )
       .slice(1)
     let suffix = 2
     for (const operation of rest) {

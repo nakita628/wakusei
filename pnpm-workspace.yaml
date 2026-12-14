@@ -2,7 +2,6 @@ packages:
   - packages/*
   - test
   - examples/*
-  - apps/*
 # The e2e TypeSpec document imports @typespec/http. Everything else TypeSpec
 # (compiler, openapi3, …) is oas-truth's peer, not a wakusei dependency.
 # Strict mode makes `pnpm add` refuse a version outside the catalog; only
@@ -10,20 +9,17 @@ packages:
 catalogMode: strict
 catalog:
   '@typespec/http': ^1.19.0
-  '@typespec/openapi': ^1.19.0
 allowBuilds:
   esbuild: false
   # Optional native accelerator pulled in through oas-truth -> schema-truth -> effect ->
   # msgpackr; the JS fallback is enough, so its build script stays off.
   msgpackr-extract: false
-  # apps/todo runs `prisma generate` for hekireki's Drizzle generator only, which parses the
-  # schema in WebAssembly: the engine binaries these scripts download are never used.
-  '@prisma/engines': false
-  prisma: false
 # @effect/platform-node pins effect to one release but takes @effect/platform-node-shared
 # with a caret, which resolves to a later release that peers on a newer effect than the
 # pinned one. Keep the whole Effect set on the release schema-truth uses.
 overrides:
   '@effect/platform-node-shared': 4.1.7
+# Our own releases, taken the day they are published.
 minimumReleaseAgeExclude:
-  - hono@5.0.3
+  - oas-truth@0.18.0
+  - schema-truth@0.18.0
