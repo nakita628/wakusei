@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "wakusei && prisma generate && drizzle-kit generate",
+    "generate": "wakusei && prisma generate",
+    "migrate": "drizzle-kit generate && drizzle-kit migrate",
     "dev": "vp dev",
     "dev:hono": "tsx watch src/server/hono.ts",
     "dev:pure": "tsx watch src/server/pure.ts",

@@ -1,19 +1,13 @@
 import { serve } from '@hono/node-server'
 import { OpenAPIHandler } from '@orpc/openapi/fetch'
-import { onError, ORPCError } from '@orpc/server'
+import { onError } from '@orpc/server'
 import { Hono } from 'hono'
 
-import { router } from '@/api'
+import * as router from '@/api/handlers'
 
-// The Hono adapter (https://orpc.dev/docs/adapters/hono): Hono speaks the Fetch API, so the
-// fetch handler takes the raw request, and what it does not match goes on to the next route.
+// https://orpc.dev/docs/adapters/hono
 const handler = new OpenAPIHandler(router, {
-  interceptors: [
-    // An `ORPCError` is an answer the handler chose; anything else is a fault.
-    onError((error) => {
-      if (!(error instanceof ORPCError)) console.error(error)
-    }),
-  ],
+  interceptors: [onError((error) => console.error(error))],
 })
 
 const app = new Hono()
@@ -24,6 +18,4 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 
-const port = Number(process.env.PORT ?? 3000)
-
-serve({ fetch: app.fetch, port }, () => console.log(`hono: http://localhost:${port}`))
+serve({ fetch: app.fetch, port: 3000 }, () => console.log('hono: http://localhost:3000'))

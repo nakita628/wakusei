@@ -14,5 +14,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "*.ts"]
+  "include": ["src", "wakusei.config.ts", "drizzle.config.ts"]
 }
