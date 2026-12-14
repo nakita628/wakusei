@@ -1,4 +1,4 @@
-import { Context, Data, Effect } from 'effect'
+import { Data, Effect } from 'effect'
 import { format } from 'oxfmt'
 import type { FormatConfig } from 'oxfmt'
 
@@ -13,21 +13,9 @@ const defaultConfig = {
   semi: false,
 }
 
-/**
- * The oxfmt options every generated file is formatted with.
- *
- * A `Reference` rather than module state: the default is what a program gets without
- * saying anything, and a config file's `format` block overrides it for that program only
- * — two runs in one process cannot leak options into each other.
- */
-export const FormatOptions = Context.Reference<FormatConfig>('wakusei/FormatOptions', {
-  defaultValue: () => defaultConfig,
-})
-
-/** Formats generated TypeScript with the options in scope. */
-export function fmt(input: string) {
+/** Formats generated TypeScript with oxfmt: the defaults of wakusei, then `config` over them. */
+export function fmt(input: string, config: FormatConfig = {}) {
   return Effect.gen(function* () {
-    const config = yield* FormatOptions
     // `tryPromise`, not `promise`: oxfmt is a third-party formatter fed generated source,
     // so a rejection belongs in the error channel rather than as a defect.
     const { code, errors } = yield* Effect.tryPromise({
