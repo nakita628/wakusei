@@ -294,7 +294,7 @@ const CLIENT_OWN_NAMES = [
   'Client',
   'contract',
   'createORPCClient',
-  'ContractRouterClient',
+  'RouterContractClient',
   'JsonifiedClient',
   'OpenAPILink',
   'orpc',

@@ -13,7 +13,7 @@ export class ClientImportError extends Data.TaggedError('ClientImportError')<{
 }> {}
 
 /**
- * The `url` of the link. The origin of the page is read on every request, so that importing
+ * The `origin` of the link. The origin of the page is read on every request, so that importing
  * the client where there is no `location` (a server render, a test) does not fail. A
  * variable is asserted present: the deployment sets it, and a fallback would only hide
  * its absence. A property of an environment object is the module's to answer for.
@@ -33,31 +33,32 @@ function makeUrl(baseUrl: BaseUrl) {
 }
 
 /**
- * The client module: one `OpenAPILink` over the contract, and the client typed by it. With
- * `tanstack-query`, the TanStack Query utils of that client are exported next to it as
- * `orpc`, the name the oRPC guide gives them.
+ * The client module: one `OpenAPILink` over the contract, and the client typed by it. The
+ * base URL is the `origin` of the link; its `url` is the path the handler is mounted at,
+ * which the generated paths already carry. With `tanstack-query`, the TanStack Query utils
+ * of that client are exported next to it as `orpc`, the name the oRPC guide gives them.
  */
 export function makeClient(client: ClientConfig, contractSpecifier: string) {
   const { imports, url } = makeUrl(client.baseUrl)
   const fetch =
     client.credentials === undefined
       ? ''
-      : `,fetch:(request,init)=>globalThis.fetch(request,{...init,credentials:'${client.credentials}'})`
+      : `,fetch:(url,init)=>globalThis.fetch(url,{...init,credentials:'${client.credentials}'})`
   const tanstackQuery = client['tanstack-query'] === true
   return [
     [
       "import{createORPCClient}from'@orpc/client'",
-      "import type{ContractRouterClient}from'@orpc/contract'",
-      "import type{JsonifiedClient}from'@orpc/openapi-client'",
-      "import{OpenAPILink}from'@orpc/openapi-client/fetch'",
+      "import type{RouterContractClient}from'@orpc/contract'",
+      "import type{JsonifiedClient}from'@orpc/openapi'",
+      "import{OpenAPILink}from'@orpc/openapi/fetch'",
       ...(tanstackQuery ? ["import{createTanstackQueryUtils}from'@orpc/tanstack-query'"] : []),
       `import{contract}from'${contractSpecifier}'`,
       ...imports,
     ].join('\n'),
     // OpenAPILink carries every value as JSON, so the outputs are typed as what JSON gives
     // back (a `Date` as a string), as the oRPC guide types such a client.
-    'export type Client=JsonifiedClient<ContractRouterClient<typeof contract>>',
-    `export const client:Client=createORPCClient(new OpenAPILink(contract,{url:${url}${fetch}}))`,
+    'export type Client=JsonifiedClient<RouterContractClient<typeof contract>>',
+    `export const client:Client=createORPCClient(new OpenAPILink(contract,{origin:${url}${fetch}}))`,
     ...(tanstackQuery ? ['export const orpc=createTanstackQueryUtils(client)'] : []),
   ].join('\n\n')
 }

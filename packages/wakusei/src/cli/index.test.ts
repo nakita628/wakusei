@@ -84,10 +84,11 @@ describe('wakusei', { timeout: 30_000 }, () => {
       stderr: '',
     })
     expect(fs.readFileSync('src/handlers/ping.ts', 'utf8')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 
 export const getPing = os
-  .route({ method: 'GET', path: '/ping', successDescription: 'pong' })
+  .meta(openapi({ method: 'GET', path: '/ping', successDescription: 'pong' }))
   .output(v.string())
   .handler(async ({ input }) => {})
 `)
@@ -129,13 +130,14 @@ export const getPing = os
 
     expect(result.ok).toBe(true)
     expect(fs.readFileSync('contract.ts', 'utf8')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
 
 export const contract = {
   getPing: oc
-    .route({ method: 'GET', path: '/ping', successDescription: 'pong' })
+    .meta(openapi({ method: 'GET', path: '/ping', successDescription: 'pong' }))
     .output(type('string')),
-}
+} as const
 `)
   })
 

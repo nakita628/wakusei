@@ -14,8 +14,6 @@ type ProcedureContext = {
   readonly identifiers: ReadonlyMap<string, string>
   /** Prepended to every route path (`/api/v1`). */
   readonly prefix: string | undefined
-  /** `as const` on the contract router. */
-  readonly readonly?: boolean | undefined
 }
 
 const STUB_HANDLER = '.handler(async({input})=>{})'
@@ -27,6 +25,9 @@ function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
   return declared ?? makeAdapter(context.lib).toExpression(schema)
 }
 
+/**
+ * The route of an operation, as OpenAPI metadata: the builders of oRPC 2 have no `.route`.
+ */
 function makeRoute(operation: OperationInfo, prefix: string | undefined) {
   const parts = [
     `method:${JSON.stringify(operation.method.toUpperCase())}`,
@@ -42,7 +43,7 @@ function makeRoute(operation: OperationInfo, prefix: string | undefined) {
       ? [`successDescription:${JSON.stringify(operation.successDescription)}`]
       : []),
   ]
-  return `.route({${parts.join(',')}})`
+  return `.meta(openapi({${parts.join(',')}}))`
 }
 
 /**
@@ -136,13 +137,13 @@ export function makeServerProcedures(
     .join('\n\n')
 }
 
-/** One `@orpc/contract` router over every operation, `as const` when `context.readonly` is on. */
+/** One `@orpc/contract` router over every operation, each procedure inline, `as const`. */
 export function makeContract(operations: readonly OperationInfo[], context: ProcedureContext) {
   if (operations.length === 0) return ''
   const entries = operations.map(
     (operation) => `${operation.name}:oc${makeChain(operation, context)}`,
   )
-  return `export const contract={${entries.join(',')}}${context.readonly === true ? ' as const' : ''}`
+  return `export const contract={${entries.join(',')}} as const`
 }
 
 /** Handler stubs implementing the contract's procedures. */

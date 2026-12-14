@@ -10,8 +10,20 @@ import type {
 
 import { descendantsWhere, parseSource, textOf, walk } from '../syntax/index.js'
 
-/** The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded. */
-const GENERATED_METHODS: ReadonlySet<string> = new Set(['route', 'input', 'output', 'handler'])
+/**
+ * The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded.
+ * The route is `.meta(openapi(...))`; `.route(...)` is what a file written for oRPC 1 has.
+ */
+const GENERATED_METHODS: ReadonlySet<string> = new Set([
+  'route',
+  'meta',
+  'input',
+  'output',
+  'handler',
+])
+
+/** The call that declares the route, in a generated chain or in a file written for oRPC 1. */
+const ROUTE_METHODS: ReadonlySet<string> = new Set(['route', 'meta'])
 
 /** Packages whose imports the generator always owns. */
 const GENERATED_PACKAGES = ['@orpc/server', '@orpc/contract', 'zod', 'valibot', 'arktype']
@@ -160,7 +172,14 @@ function hasUserCode(custom: Customization) {
 function mergeChain(source: Source, procedure: Procedure, custom: Customization) {
   const { start } = procedure.statement
   const useInsertions = custom.useNodes.flatMap((useNode) => {
-    const callee = findCall(procedure, useNode.beforeMethod)?.callee
+    // A `.use()` that stood before `.route()` in a file written for oRPC 1 keeps its place
+    // before `.meta()`.
+    const before =
+      findCall(procedure, useNode.beforeMethod) ??
+      (ROUTE_METHODS.has(useNode.beforeMethod)
+        ? procedure.calls.find((entry) => ROUTE_METHODS.has(entry.method ?? ''))?.call
+        : undefined)
+    const callee = before?.callee
     if (callee?.type !== 'MemberExpression' || callee.computed) return []
     const pos = callee.property.start - 1 - start
     return [{ start: pos, end: pos, insert: useNode.text }]

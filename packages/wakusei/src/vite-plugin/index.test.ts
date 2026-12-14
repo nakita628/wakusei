@@ -242,10 +242,13 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
     })
 
     expect(fs.readFileSync(handler, 'utf8')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
 
-export const getPosts = os.route({ method: 'GET', path: '/posts' }).handler(async ({ input }) => {
-  return []
-})
+export const getPosts = os
+  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .handler(async ({ input }) => {
+    return []
+  })
 `)
   })
 
