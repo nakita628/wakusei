@@ -1,17 +1,15 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { fmt, FormatError, FormatOptions } from './index.js'
+import { fmt, FormatError } from './index.js'
 
 describe('fmt', () => {
   it('formats with the defaults (printWidth 100, single quotes, no semicolons)', async () => {
     expect(await Effect.runPromise(fmt('const x = "hello";'))).toBe("const x = 'hello'\n")
   })
 
-  it('formats with the options in scope', async () => {
-    const result = await Effect.runPromise(
-      fmt('const x = "hello"').pipe(Effect.provideService(FormatOptions, { semi: true })),
-    )
+  it('formats with the config it is given over the defaults', async () => {
+    const result = await Effect.runPromise(fmt('const x = "hello"', { semi: true }))
     expect(result).toBe("const x = 'hello';\n")
   })
 

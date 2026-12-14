@@ -2,8 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
+import { WriteOptions } from '../context/index.js'
 import { FormatError } from '../format/index.js'
 import { runGenerator, runGeneratorError } from '../testing/index.js'
 import { emit, emitFiles } from './index.js'
@@ -27,6 +29,16 @@ describe('emit', () => {
     expect(fs.readFileSync(path.join(dir, 'out.ts'), 'utf8')).toBe("const x = '1'\n")
   })
 
+  it('formats with the `format` of the WriteOptions of the run', async () => {
+    const dir = tmpDir()
+    await runGenerator(
+      emit('const x = "1"', dir, path.join(dir, 'out.ts')).pipe(
+        Effect.provideService(WriteOptions, { format: { semi: true } }),
+      ),
+    )
+    expect(fs.readFileSync(path.join(dir, 'out.ts'), 'utf8')).toBe("const x = '1';\n")
+  })
+
   it('fails with FormatError and writes nothing for invalid code', async () => {
     const dir = tmpDir()
     const error = await runGeneratorError(emit('const = ;', dir, path.join(dir, 'out.ts')))
@@ -36,6 +48,19 @@ describe('emit', () => {
 })
 
 describe('emitFiles', () => {
+  it('formats every file with the `format` of the WriteOptions of the run', async () => {
+    const dir = tmpDir()
+    await runGenerator(
+      emitFiles([
+        { path: path.join(dir, 'a.ts'), code: 'const a = "1"' },
+        { path: path.join(dir, 'b.ts'), code: 'const b = "2"' },
+      ]).pipe(Effect.provideService(WriteOptions, { format: { semi: true } })),
+    )
+    expect(
+      ['a.ts', 'b.ts'].map((file) => fs.readFileSync(path.join(dir, file), 'utf8')),
+    ).toStrictEqual(["const a = '1';\n", "const b = '2';\n"])
+  })
+
   it('writes nothing when any file fails to format', async () => {
     const dir = tmpDir()
     const error = await runGeneratorError(

@@ -72,6 +72,9 @@ export default defineConfig({
       'custom/no-effect-run': 'error',
       'custom/effect-promise-import': 'error',
       'custom/type-pascal-case': 'error',
+      // `src/context` is the one place a `Context` service is declared; anywhere else a
+      // function takes what it needs as an argument, or reads a service of that layer.
+      'custom/no-effect-context': 'error',
       eqeqeq: 'error',
       'no-var': 'error',
       'prefer-const': 'error',
@@ -339,6 +342,29 @@ export default defineConfig({
         rules: { 'custom/no-effect-run': 'off' },
       },
       {
+        // `context` declares what a run shares: a service is a name and a type, so the layer
+        // reads nothing of the project. It is provided where a run starts (`core`) and read
+        // where a file is written (`emit`); `format`, `file`, `helper` and `generator` take
+        // what they need as arguments.
+        files: ['src/context/**'],
+        rules: {
+          'custom/no-effect-context': 'off',
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [{ regex: '^\\.\\./', message: 'context imports nothing of the project' }],
+            },
+          ],
+        },
+      },
+      {
+        // A function of `utils` stands alone: the module imports nothing, declares only
+        // exported functions, and none of them calls another. A function that needs a
+        // constant, a module or another function is a `helper`.
+        files: ['src/utils/**'],
+        rules: { 'custom/standalone-function': 'error' },
+      },
+      {
         files: ['src/format/**', 'src/file/**', 'src/syntax/**', 'src/config/**', 'src/openapi/**'],
         rules: {
           'no-restricted-imports': [
@@ -360,7 +386,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|config|core|emit|file|format|generator|helper|openapi|testing|vite-plugin)(/.*)?$',
+                    '^(\\.\\./)+(cli|config|context|core|emit|file|format|generator|helper|openapi|testing|utils|vite-plugin)(/.*)?$',
                   message: 'merge may only import syntax',
                 },
               ],
@@ -377,8 +403,8 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|config|core|generator|helper|merge|openapi|syntax|testing|vite-plugin)(/.*)?$',
-                  message: 'emit may only import format, file',
+                    '^(\\.\\./)+(cli|config|core|generator|helper|merge|openapi|syntax|testing|utils|vite-plugin)(/.*)?$',
+                  message: 'emit may only import context, format, file',
                 },
               ],
             },
@@ -394,8 +420,8 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|config|core|emit|file|format|generator|merge|openapi|testing|vite-plugin)(/.*)?$',
-                  message: 'helper may only import helper, syntax',
+                    '^(\\.\\./)+(cli|config|context|core|emit|file|format|generator|merge|openapi|testing|vite-plugin)(/.*)?$',
+                  message: 'helper may only import helper, syntax, utils',
                 },
               ],
             },
@@ -411,8 +437,8 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|config|core|emit|file|format|merge|openapi|syntax|testing|vite-plugin)(/.*)?$',
-                  message: 'generator may only import helper',
+                    '^(\\.\\./)+(cli|config|context|core|emit|file|format|merge|openapi|syntax|testing|vite-plugin)(/.*)?$',
+                  message: 'generator may only import helper, utils',
                 },
               ],
             },
@@ -429,7 +455,7 @@ export default defineConfig({
                 {
                   regex: '^(\\.\\./)+(cli|config|syntax|testing|vite-plugin)(/.*)?$',
                   message:
-                    'core may only import helper, generator, emit, file, format, merge, openapi',
+                    'core may only import context, utils, helper, generator, emit, file, format, merge, openapi',
                 },
               ],
             },
@@ -445,7 +471,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|config|core|emit|format|generator|helper|merge|openapi|syntax|vite-plugin)(/.*)?$',
+                    '^(\\.\\./)+(cli|config|context|core|emit|format|generator|helper|merge|openapi|syntax|utils|vite-plugin)(/.*)?$',
                   message: 'testing may only import file',
                 },
               ],
@@ -462,7 +488,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(emit|file|format|generator|helper|merge|openapi|syntax|testing)(/.*)?$',
+                    '^(\\.\\./)+(context|emit|file|format|generator|helper|merge|openapi|syntax|testing|utils)(/.*)?$',
                   message: 'cli may only import config, core',
                 },
               ],
@@ -479,7 +505,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex:
-                    '^(\\.\\./)+(cli|emit|format|generator|helper|merge|openapi|syntax|testing)(/.*)?$',
+                    '^(\\.\\./)+(cli|context|emit|format|generator|helper|merge|openapi|syntax|testing|utils)(/.*)?$',
                   message: 'vite-plugin may only import config, core, file',
                 },
               ],
