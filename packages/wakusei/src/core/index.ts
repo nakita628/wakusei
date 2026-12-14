@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { Effect } from 'effect'
 
-import { FormatOptions } from '../format/index.js'
+import { WriteOptions } from '../context/index.js'
 import { makeOperations } from '../helper/operations.js'
 import { parseOpenAPI } from '../openapi/index.js'
 import { writeClient } from './client.js'
@@ -40,5 +40,5 @@ export function orpc(config: WakuseiConfig) {
       return yield* writeClient(config.client, layout.contract, layout.base, layout.pathAlias)
     }
     return undefined
-  }).pipe(Effect.provideService(FormatOptions, config.format ?? {}))
+  }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
 }
