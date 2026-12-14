@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import toast from 'react-hot-toast'
 
-import { orpc } from '@/client'
-import type { TodoSchema } from '@/components'
+import type { TodoSchema } from '@/api/components'
 import { Button } from '@/components/ui/Button'
+import { orpc } from '@/lib/client'
 
 export function TodoItem({ todo }: { todo: TodoSchema }) {
   const queryClient = useQueryClient()

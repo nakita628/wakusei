@@ -2,7 +2,7 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 
-import { CreateTodoRequestSchema, TodoIdSchema, TodoSchema } from '@/components'
+import { CreateTodoRequestSchema, TodoIdSchema, TodoSchema } from '@/api/components'
 
 export const contract = {
   getTodos: oc

@@ -6,10 +6,8 @@ import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { contract } from '@/contract'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
-  new OpenAPILink(contract, { origin: () => globalThis.location.origin }),
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract),
 )
 
 export const orpc = createTanstackQueryUtils(client)

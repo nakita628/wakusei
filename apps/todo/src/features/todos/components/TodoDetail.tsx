@@ -2,8 +2,8 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { Link, useNavigate } from '@tanstack/react-router'
 import toast from 'react-hot-toast'
 
-import { orpc } from '@/client'
 import { Button } from '@/components/ui/Button'
+import { orpc } from '@/lib/client'
 
 const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })

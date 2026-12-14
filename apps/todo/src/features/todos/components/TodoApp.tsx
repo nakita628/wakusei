@@ -1,8 +1,8 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 
-import { orpc } from '@/client'
 import { CreateTodoForm } from '@/features/todos/components/CreateTodoForm'
 import { TodoItem } from '@/features/todos/components/TodoItem'
+import { orpc } from '@/lib/client'
 
 export function TodoApp() {
   const { data: todos } = useSuspenseQuery(orpc.getTodos.queryOptions())

@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 
-import { orpc } from '@/client'
 import { SubmitButton } from '@/components/ui/SubmitButton'
+import { orpc } from '@/lib/client'
 
 export function CreateTodoForm() {
   const queryClient = useQueryClient()

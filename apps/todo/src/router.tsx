@@ -7,9 +7,9 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 
-import { orpc } from '@/client'
 import { TodoApp } from '@/features/todos/components/TodoApp'
 import { TodoDetail } from '@/features/todos/components/TodoDetail'
+import { orpc } from '@/lib/client'
 
 function Pending() {
   return <div className="mx-auto max-w-xl px-4 py-16 text-center text-slate-400">Loading…</div>
