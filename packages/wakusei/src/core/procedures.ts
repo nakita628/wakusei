@@ -136,7 +136,7 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     yield* writeHandlerFiles(
       dir,
       makeOperationGroups(operations),
-      (group) => withImports(makeContractImplementations(group), imports),
+      (group) => withImports(makeContractImplementations(group, context), imports),
       new Set([contractImport]),
     )
   })

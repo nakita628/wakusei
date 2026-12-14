@@ -8,7 +8,7 @@ import { getTodo, todos } from '../db'
 export const getTodos = os
   .meta(openapi({ method: 'GET', path: '/todos', successDescription: 'All todos' }))
   .output(z.array(TodoSchema))
-  .handler(async ({ input }) => {
+  .handler(async () => {
     return [...todos.values()]
   })
 

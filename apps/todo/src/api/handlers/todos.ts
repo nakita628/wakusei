@@ -8,7 +8,7 @@ import { contract } from '../../contract'
 
 const os = implement(contract)
 
-export const getTodos = os.getTodos.handler(async ({ input }) => {
+export const getTodos = os.getTodos.handler(async () => {
   return Effect.runPromise(
     Effect.matchEffect(TodoUseCase.readTodos(), {
       onSuccess: (todos) =>

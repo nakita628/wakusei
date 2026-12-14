@@ -474,7 +474,7 @@ import { openapi } from '@orpc/openapi'
 
 export const getRealTimeEvents = os
   .meta(openapi({ method: 'GET', path: '/realTimeEvents' }))
-  .handler(async ({ input }) => {})
+  .handler(async () => {})
 `)
   })
 
@@ -483,8 +483,8 @@ export const getRealTimeEvents = os
     fs.writeFileSync(
       'src/handlers/real-time-events.ts',
       read('src/handlers/real-time-events.ts').replace(
-        'async ({ input }) => {}',
-        'async ({ input }) => {\n    return []\n  }',
+        'async () => {}',
+        'async () => {\n    return []\n  }',
       ),
     )
     await generate({ input: 'kebab.yaml' })
@@ -643,7 +643,7 @@ import { auth } from '../middleware'
 
 export const getUserProfiles = os
   .meta(openapi({ method: 'GET', path: '/userProfiles' }))
-  .handler(async ({ input }) => {
+  .handler(async () => {
     return db.profiles.findMany()
   })
 

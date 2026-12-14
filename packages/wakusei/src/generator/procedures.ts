@@ -16,7 +16,15 @@ type ProcedureContext = {
   readonly prefix: string | undefined
 }
 
-const STUB_HANDLER = '.handler(async({input})=>{})'
+/**
+ * The stub of a handler, for the merge to fill. It takes `input` only when the operation has
+ * one: an argument no body can use is not written.
+ */
+function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
+  return makeInput(operation, context) === ''
+    ? '.handler(async()=>{})'
+    : '.handler(async({input})=>{})'
+}
 
 /** The declared schema a `$ref` points at, or the inline schema as an expression. */
 function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
@@ -132,7 +140,7 @@ export function makeServerProcedures(
   return operations
     .map(
       (operation) =>
-        `export const ${operation.name}=os${makeChain(operation, context)}${STUB_HANDLER}`,
+        `export const ${operation.name}=os${makeChain(operation, context)}${makeStubHandler(operation, context)}`,
     )
     .join('\n\n')
 }
@@ -147,9 +155,13 @@ export function makeContract(operations: readonly OperationInfo[], context: Proc
 }
 
 /** Handler stubs implementing the contract's procedures. */
-export function makeContractImplementations(operations: readonly OperationInfo[]) {
+export function makeContractImplementations(
+  operations: readonly OperationInfo[],
+  context: ProcedureContext,
+) {
   const handlers = operations.map(
-    (operation) => `export const ${operation.name}=os.${operation.name}${STUB_HANDLER}`,
+    (operation) =>
+      `export const ${operation.name}=os.${operation.name}${makeStubHandler(operation, context)}`,
   )
   return `const os=implement(contract)\n\n${handlers.join('\n')}`
 }

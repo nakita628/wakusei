@@ -230,10 +230,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
       handler,
       fs
         .readFileSync(handler, 'utf8')
-        .replace(
-          '.handler(async ({ input }) => {})',
-          '.handler(async ({ input }) => {\n  return []\n})',
-        ),
+        .replace('.handler(async () => {})', '.handler(async () => {\n  return []\n})'),
     )
 
     for (const onChange of watcherCallbacks) onChange('change', path.resolve('openapi.yaml'))
@@ -244,11 +241,9 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
     expect(fs.readFileSync(handler, 'utf8')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
-export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
-  .handler(async ({ input }) => {
-    return []
-  })
+export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).handler(async () => {
+  return []
+})
 `)
   })
 

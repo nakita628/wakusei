@@ -90,7 +90,7 @@ import * as v from 'valibot'
 export const getPing = os
   .meta(openapi({ method: 'GET', path: '/ping', successDescription: 'pong' }))
   .output(v.string())
-  .handler(async ({ input }) => {})
+  .handler(async () => {})
 `)
   })
 

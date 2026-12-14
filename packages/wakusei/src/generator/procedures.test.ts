@@ -211,12 +211,12 @@ describe('makeOperations on paths that spell the same name', () => {
 })
 
 describe('makeServerProcedures', () => {
-  it('chains route, input, output and a stub handler per operation', () => {
+  it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
-      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async({input})=>{})',
+      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{})',
       'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int()),"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional(),name:TagSchema.exactOptional()})).output(PetSchema).handler(async({input})=>{})',
-      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async({input})=>{})',
-      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async({input})=>{})',
+      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{})',
+      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{})',
       'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{})',
     ])
   })
@@ -277,9 +277,9 @@ describe('makeContract', () => {
 })
 
 describe('makeContractImplementations', () => {
-  it('implements the contract with one stub per procedure', () => {
-    expect(makeContractImplementations(operations.slice(0, 2))).toBe(
-      'const os=implement(contract)\n\nexport const get=os.get.handler(async({input})=>{})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{})',
+  it('implements the contract with one stub per procedure, which takes `input` only when there is one', () => {
+    expect(makeContractImplementations(operations.slice(0, 2), context)).toBe(
+      'const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{})',
     )
   })
 })

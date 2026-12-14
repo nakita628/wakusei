@@ -120,7 +120,7 @@ export const getOrpc = os
     }),
   )
   .output(MessageSchema)
-  .handler(async ({ input }) => {})
+  .handler(async () => {})
 ```
 
 ```ts
@@ -282,7 +282,7 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved
 - User-added imports — only generator-managed imports are updated
 
-New routes are added as stubs. Deleted routes are removed, and a handler file no route maps to any more is deleted.
+New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none; the argument is written again on every run, so it follows the document. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 
 Each handler file is named after the first segment of its paths in kebab-case: `/realTimeEvents` and `/realTimeEvents/{id}` go to `real-time-events.ts`, `/user_profiles` to `user-profiles.ts`, a path that starts with a parameter to `root.ts`, and `/index` to `index-resource.ts`, since `index.ts` is the barrel. Only the filename changes; the procedures keep their names (`getRealTimeEvents`). A procedure is named after its method and the words of its path (`getPostsPostId`). Paths that differ only in what is not a word spell the same name, so every such operation after the shortest path gets a number: `/groups/{id}/epics` is `getGroupsIdEpics` and `/groups/{id}/-/epics` is `getGroupsIdEpics2`. An existing file is the file of a resource when its name is the expected one in another case, when it reads as the same resource (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events.ts`, `Index.ts` for `index-resource.ts`), or else when it differs only in case and in characters that are no letter or digit: it is merged into, keeps its name and is not deleted, so files are never renamed. When several existing files hold the procedures of one resource (`userProfiles.ts` and `user_profiles.ts`, written before kebab-case), one is merged into, and what the others implement of those procedures is carried into it: the handler body, the `.use()` middleware, the calls after `.handler()` and the imports they use. A file carried whole is deleted. One that still holds something else (a helper, an implementation the first file has its own of, or code that does not parse) is left as it is, unexported, for you to move by hand.
 
