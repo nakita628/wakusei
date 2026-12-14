@@ -268,7 +268,7 @@ describe('parseConfig', () => {
         mode: 'contract',
         client: { baseUrl: { env: 'API_URL', import: '@/env', name: 'contract' } },
       },
-      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, ContractRouterClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
+      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, RouterContractClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
     ],
     [
       'an unknown client base URL source',

@@ -10,12 +10,11 @@
     "typecheck": "node scripts/typecheck.mjs"
   },
   "devDependencies": {
-    "@orpc/client": "^1.17.3",
-    "@orpc/contract": "^1.17.3",
-    "@orpc/openapi": "^1.17.3",
-    "@orpc/openapi-client": "^1.17.3",
-    "@orpc/server": "^1.17.3",
-    "@orpc/tanstack-query": "^1.17.3",
+    "@orpc/client": "2.0.0-beta.55",
+    "@orpc/contract": "2.0.0-beta.55",
+    "@orpc/openapi": "2.0.0-beta.55",
+    "@orpc/server": "2.0.0-beta.55",
+    "@orpc/tanstack-query": "2.0.0-beta.55",
     "@tanstack/query-core": "^5.108.7",
     "@types/node": "^26.6.12",
     "@typespec/http": "catalog:",

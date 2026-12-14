@@ -116,8 +116,8 @@ describe('zod-template client', () => {
     // The client reads API_URL when it is imported and sends its requests through fetch, which
     // hands them to the handler instead of the network.
     vi.stubEnv('API_URL', 'http://localhost:3000')
-    vi.stubGlobal('fetch', async (request: Request) => {
-      const { response } = await handler.handle(request)
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
     const { client } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
@@ -139,8 +139,8 @@ describe('zod-template client', () => {
     )
     const handler = new OpenAPIHandler(router)
     vi.stubEnv('API_URL', 'http://localhost:3000')
-    vi.stubGlobal('fetch', async (request: Request) => {
-      const { response } = await handler.handle(request)
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
     const { orpc } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)

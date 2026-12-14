@@ -53,6 +53,8 @@ export function makeLibraryImports(lib: SchemaLib): readonly ImportEntry[] {
     { name: 'os', from: '@orpc/server' },
     { name: 'implement', from: '@orpc/server' },
     { name: 'oc', from: '@orpc/contract' },
+    // The route of a procedure is `.meta(openapi({...}))`.
+    { name: 'openapi', from: '@orpc/openapi' },
     ...LIBRARIES[lib].imports,
   ]
 }

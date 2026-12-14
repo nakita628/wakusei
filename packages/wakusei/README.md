@@ -16,6 +16,8 @@ npm install -D wakusei
 - A typed client of the contract over `OpenAPILink` (`client`, contract mode), with its TanStack Query utils (`client['tanstack-query']`)
 - Vite plugin for automatic regeneration on spec changes
 
+The generated code is written for oRPC 2 (`@orpc/*@beta`): the route of a procedure is `.meta(openapi({...}))`, with `openapi` from `@orpc/openapi`. A handler file written for oRPC 1 is merged into as any other: its `.route()` is regenerated as `.meta()`, and a `.use()` that stood before it stays there.
+
 ## Quick Start
 
 Passing `-o <file>.ts` generates a single [`@orpc/contract`](https://orpc.dev/) file (**contract mode**). Omitting `-o` generates server handlers under `src/` (**server mode**). Everything else (`mode`, `template`, `components`, `pathAlias`, ...) lives in `wakusei.config.ts`.
@@ -61,6 +63,7 @@ output:
 ```ts
 // output.ts
 import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 
 export const MessageSchema = z.object({ message: z.string() })
@@ -69,15 +72,19 @@ export type MessageSchema = z.infer<typeof MessageSchema>
 
 export const contract = {
   getOrpc: oc
-    .route({
-      method: 'GET',
-      path: '/orpc',
-      summary: 'Welcome',
-      description: 'Returns a welcome message from Wakusei.',
-    })
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/orpc',
+        summary: 'Welcome',
+        description: 'Returns a welcome message from Wakusei.',
+      }),
+    )
     .output(MessageSchema),
-}
+} as const
 ```
+
+Each procedure is written inline in the router, which ends with `as const`.
 
 ### Server Mode
 
@@ -97,18 +104,21 @@ export type MessageSchema = z.infer<typeof MessageSchema>
 ```
 
 ```ts
+import { openapi } from '@orpc/openapi'
 // src/handlers/orpc.ts
 import { os } from '@orpc/server'
 
 import { MessageSchema } from '../components'
 
 export const getOrpc = os
-  .route({
-    method: 'GET',
-    path: '/orpc',
-    summary: 'Welcome',
-    description: 'Returns a welcome message from Wakusei.',
-  })
+  .meta(
+    openapi({
+      method: 'GET',
+      path: '/orpc',
+      summary: 'Welcome',
+      description: 'Returns a welcome message from Wakusei.',
+    }),
+  )
   .output(MessageSchema)
   .handler(async ({ input }) => {})
 ```
@@ -151,7 +161,7 @@ The whole directory holding the input document is watched, so a TypeSpec entry t
 
 ## Client
 
-In contract mode, `client` writes an oRPC client of the contract to `src/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/client/openapi-link), so any server that implements the document answers it. It is typed `JsonifiedClient<ContractRouterClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
+In contract mode, `client` writes an oRPC client of the contract to `src/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/link), so any server that implements the document answers it. It is typed `JsonifiedClient<RouterContractClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
 
 ```ts
 // wakusei.config.ts
@@ -168,16 +178,16 @@ export default defineConfig({
 ```ts
 // src/client.ts
 import { createORPCClient } from '@orpc/client'
-import type { ContractRouterClient } from '@orpc/contract'
-import type { JsonifiedClient } from '@orpc/openapi-client'
-import { OpenAPILink } from '@orpc/openapi-client/fetch'
+import type { RouterContractClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi'
+import { OpenAPILink } from '@orpc/openapi/fetch'
 
 import { contract } from './contract'
 
-export type Client = JsonifiedClient<ContractRouterClient<typeof contract>>
+export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
 
 export const client: Client = createORPCClient(
-  new OpenAPILink(contract, { url: process.env.API_URL! }),
+  new OpenAPILink(contract, { origin: process.env.API_URL! }),
 )
 ```
 
@@ -187,14 +197,14 @@ import { client } from './client'
 const posts = await client.getPosts({ limit: 10 })
 ```
 
-| `baseUrl`                                          | `url` of the link                      |
+| `baseUrl`                                          | `origin` of the link                   |
 | -------------------------------------------------- | -------------------------------------- |
 | `'/'` (default)                                    | `() => globalThis.location.origin`     |
 | `{ env: 'VITE_API_URL' }`                          | `import.meta.env.VITE_API_URL!`        |
 | `{ env: 'API_URL', source: 'process.env' }`        | `process.env.API_URL!`                 |
 | `{ env: 'API_URL', import: '@/env', name: 'env' }` | `env.API_URL`, with `env` from `@/env` |
 
-A fixed URL is not taken, since it differs between environments. `credentials` passes `credentials` to every `fetch`. The client needs `@orpc/client` and `@orpc/openapi-client` next to `@orpc/contract`. It imports the contract relatively (under `pathAlias` inside `<output>/src`). Set `client.import` to the package of the contract when the client is written into another package.
+A fixed URL is not taken, since it differs between environments. `credentials` passes `credentials` to every `fetch`. The client needs `@orpc/client` next to `@orpc/contract` and `@orpc/openapi`. It imports the contract relatively (under `pathAlias` inside `<output>/src`). Set `client.import` to the package of the contract when the client is written into another package.
 
 ### TanStack Query
 
@@ -299,7 +309,7 @@ export default defineConfig({
     // import: '@packages/contract', // the contract's package, from another package
   },
 
-  // as const on generated component objects (default false)
+  // as const on generated component objects (default false); the contract router always has it
   readonly: false,
 
   // Prefix prepended to every generated route path
