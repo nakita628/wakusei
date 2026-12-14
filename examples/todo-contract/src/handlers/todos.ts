@@ -5,7 +5,7 @@ import { getTodo, todos } from '../db'
 
 const os = implement(contract)
 
-export const getTodos = os.getTodos.handler(async ({ input }) => {
+export const getTodos = os.getTodos.handler(async () => {
   return [...todos.values()]
 })
 

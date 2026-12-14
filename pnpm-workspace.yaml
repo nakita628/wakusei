@@ -19,3 +19,7 @@ allowBuilds:
 # pinned one. Keep the whole Effect set on the release schema-truth uses.
 overrides:
   '@effect/platform-node-shared': 4.1.7
+# Our own releases, taken the day they are published.
+minimumReleaseAgeExclude:
+  - oas-truth@0.18.0
+  - schema-truth@0.18.0

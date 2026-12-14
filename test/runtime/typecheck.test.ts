@@ -2,11 +2,10 @@
 // libraries it imports, under strict, exactOptionalPropertyTypes and noUncheckedIndexedAccess.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vite-plus/test'
 
-const testRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const testRoot = path.resolve(import.meta.dirname, '..')
 
 describe('generated code', () => {
   it('type-checks against @orpc/*, zod, valibot and arktype (tsc per case)', () => {

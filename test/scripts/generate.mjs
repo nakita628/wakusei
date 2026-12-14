@@ -9,14 +9,13 @@ import { spawn } from 'node:child_process'
 import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const testRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const testRoot = path.resolve(import.meta.dirname, '..')
 // Invoke the CLI entry directly (node + file path) instead of the .bin shim: shims can be
 // missing when a stale node_modules cache is restored in CI.
 const cli = path.resolve(testRoot, '..', 'packages', 'wakusei', 'dist', 'cli.js')
 if (!existsSync(cli)) {
-  console.error(`missing ${cli} — build the CLI first: vp run wakusei#build`)
+  process.stderr.write(`missing ${cli} — build the CLI first: vp run wakusei#build\n`)
   process.exit(1)
 }
 const cases = readdirSync(path.join(testRoot, 'cases'))
@@ -59,10 +58,10 @@ await Promise.all(
 
 const failed = results.filter((result) => !result.ok)
 for (const result of failed) {
-  console.error(`--- ${result.name} ---\n${result.output}`)
+  process.stderr.write(`--- ${result.name} ---\n${result.output}\n`)
 }
 if (failed.length > 0) {
-  console.error(`generate failed: ${failed.map((result) => result.name).join(', ')}`)
+  process.stderr.write(`generate failed: ${failed.map((result) => result.name).join(', ')}\n`)
   process.exit(1)
 }
-console.log(`generated ${cases.length} cases: ${cases.join(', ')}`)
+process.stdout.write(`generated ${cases.length} cases: ${cases.join(', ')}\n`)

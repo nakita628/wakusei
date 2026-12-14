@@ -67,7 +67,7 @@ export type ClientConfig = {
 }
 
 /** One per-type `components.*` target after the config is written. */
-export type ComponentTarget = {
+type ComponentTarget = {
   readonly output: string
   readonly split?: boolean | undefined
   readonly exportTypes?: boolean | undefined
@@ -145,6 +145,9 @@ function toFile(output: string) {
  * schemas get their own module (default `src/components/schemas.ts`) and each kind
  * that is flagged or configured gets its file (default `src/components/<kind>.ts`) —
  * or a directory, when that kind's `split` is on.
+ *
+ * Contract mode without `components` and without a flagged kind writes no components module:
+ * the schemas are declared in the contract, which is then the module of the schemas.
  */
 export function resolveLayout(config: WakuseiConfig): Layout {
   const base = path.resolve(process.cwd(), config.output)
@@ -155,10 +158,16 @@ export function resolveLayout(config: WakuseiConfig): Layout {
   const split = components?.schemas?.split === true
   const aggregate = components?.output !== undefined || (!split && enabled.length === 0)
   const schemasOutput = components?.output ?? components?.schemas?.output
+  const contract = config.mode === 'contract' ? path.resolve(base, 'src/contract.ts') : undefined
   const schemas = path.resolve(
     base,
     aggregate
-      ? toFile(schemasOutput ?? 'src/components/index.ts')
+      ? toFile(
+          schemasOutput ??
+            (contract !== undefined && components === undefined
+              ? contract
+              : 'src/components/index.ts'),
+        )
       : split
         ? (schemasOutput ?? 'src/components/schemas')
         : toFile(schemasOutput ?? 'src/components/schemas.ts'),
@@ -188,32 +197,38 @@ export function resolveLayout(config: WakuseiConfig): Layout {
           ? schemas
           : path.resolve(
               base,
-              splitKind
-                ? (target?.output ?? DEFAULT_FILES[kind].replace(/\.ts$/u, ''))
-                : toFile(target?.output ?? DEFAULT_FILES[kind]),
+              // A split kind is configured, and a configured kind names its `output`.
+              splitKind ? target.output : toFile(target?.output ?? DEFAULT_FILES[kind]),
             ),
       }
     }),
     handlersDir: handlersDir === undefined ? undefined : path.resolve(base, handlersDir),
-    contract: config.mode === 'contract' ? path.resolve(base, 'src/contract.ts') : undefined,
+    contract,
     packageRoots: new Map(),
   }
 }
 
+/** Whether the schemas are declared in the contract itself, with no module of their own. */
+export function isSchemasInContract(layout: Layout) {
+  return layout.contract !== undefined && layout.schemas.file === layout.contract
+}
+
 /** The directory a schemas import is written from, for a component target. */
-export function componentDirectory(target: { readonly file: string; readonly split: boolean }) {
+function componentDirectory(target: { readonly file: string; readonly split: boolean }) {
   return target.split ? target.file : path.dirname(target.file)
 }
 
 /**
  * Every directory a generated file that imports the schemas is written into: each
- * component kind beside them, the handlers and the contract.
+ * component kind beside them, and the server handlers or the contract. The handler stubs of a
+ * contract import the contract alone, so their directory is not one.
  */
 export function schemasImporters(layout: Layout) {
+  const procedures =
+    layout.contract === undefined ? layout.handlersDir : path.dirname(layout.contract)
   return [
     ...(layout.aggregate ? [] : layout.components.map(componentDirectory)),
-    ...(layout.handlersDir === undefined ? [] : [layout.handlersDir]),
-    ...(layout.contract === undefined ? [] : [path.dirname(layout.contract)]),
+    ...(procedures === undefined ? [] : [procedures]),
   ]
 }
 

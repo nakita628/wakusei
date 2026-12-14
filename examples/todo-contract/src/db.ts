@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server'
 
-import type { TodoSchema } from './components'
+import type { TodoSchema } from './contract'
 
 export const todos = new Map<string, TodoSchema>()
 

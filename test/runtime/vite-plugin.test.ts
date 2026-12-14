@@ -3,13 +3,12 @@
 // the suite runs with pool 'forks'.
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { createServer } from 'vite'
 import { afterAll, describe, expect, it, vi } from 'vite-plus/test'
 import { wakuseiVite } from 'wakusei/vite-plugin'
 
-const testRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const testRoot = path.resolve(import.meta.dirname, '..')
 const caseDir = path.join(testRoot, 'cases', 'vite-plugin')
 const outDir = path.join(testRoot, '__generated__', 'vite-plugin')
 const handlersIndex = path.join(outDir, 'src', 'handlers', 'index.ts')

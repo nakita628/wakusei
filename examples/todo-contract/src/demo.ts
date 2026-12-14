@@ -1,4 +1,4 @@
-import { client } from './client'
+import { client } from './lib/client'
 
 const todo = await client.postTodos({ title: 'Buy milk' })
 await client.patchTodosId({ id: todo.id, done: true })

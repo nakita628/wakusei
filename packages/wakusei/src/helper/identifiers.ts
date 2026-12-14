@@ -28,7 +28,9 @@ function declaredNames(statement: Statement): readonly string[] {
       : statement
   if (node.type === 'TSTypeAliasDeclaration') return [node.id.name]
   if (node.type !== 'VariableDeclaration') return []
-  return node.declarations.flatMap((d) => (d.id.type === 'Identifier' ? [d.id.name] : []))
+  return node.declarations.flatMap((declarator) =>
+    declarator.id.type === 'Identifier' ? [declarator.id.name] : [],
+  )
 }
 
 /** Identifiers the code reads but does not declare at the top level. */

@@ -120,7 +120,7 @@ export const getOrpc = os
     }),
   )
   .output(MessageSchema)
-  .handler(async ({ input }) => {})
+  .handler(async () => {})
 ```
 
 ```ts
@@ -161,7 +161,7 @@ The whole directory holding the input document is watched, so a TypeSpec entry t
 
 ## Client
 
-In contract mode, `client` writes an oRPC client of the contract to `src/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/link), so any server that implements the document answers it. It is typed `JsonifiedClient<RouterContractClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
+In contract mode, `client` writes an oRPC client of the contract to `src/lib/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/link), so any server that implements the document answers it. It is typed `JsonifiedClient<RouterContractClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
 
 ```ts
 // wakusei.config.ts
@@ -176,35 +176,54 @@ export default defineConfig({
 ```
 
 ```ts
-// src/client.ts
+// src/lib/client.ts
 import { createORPCClient } from '@orpc/client'
 import type { RouterContractClient } from '@orpc/contract'
 import type { JsonifiedClient } from '@orpc/openapi'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 
-import { contract } from './contract'
+import { contract } from '../contract'
 
-export type Client = JsonifiedClient<RouterContractClient<typeof contract>>
-
-export const client: Client = createORPCClient(
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
   new OpenAPILink(contract, { origin: process.env.API_URL! }),
 )
 ```
 
 ```ts
-import { client } from './client'
+import { client } from './lib/client'
 
 const posts = await client.getPosts({ limit: 10 })
 ```
 
 | `baseUrl`                                          | `origin` of the link                   |
 | -------------------------------------------------- | -------------------------------------- |
-| `'/'` (default)                                    | `() => globalThis.location.origin`     |
+| `'/'` (default)                                    | None: the link takes that of the page  |
 | `{ env: 'VITE_API_URL' }`                          | `import.meta.env.VITE_API_URL!`        |
 | `{ env: 'API_URL', source: 'process.env' }`        | `process.env.API_URL!`                 |
 | `{ env: 'API_URL', import: '@/env', name: 'env' }` | `env.API_URL`, with `env` from `@/env` |
 
 A fixed URL is not taken, since it differs between environments. `credentials` passes `credentials` to every `fetch`. The client needs `@orpc/client` next to `@orpc/contract` and `@orpc/openapi`. It imports the contract relatively (under `pathAlias` inside `<output>/src`). Set `client.import` to the package of the contract when the client is written into another package.
+
+### Your own options
+
+The client file is yours to edit: [`OpenAPILink`](https://orpc.dev/docs/openapi/link) takes `headers`, `interceptors`, `plugins`, a client context and more, none of which the config knows of. A run keeps what is there and writes only what the config decides:
+
+- the options the config sets (`origin` from `baseUrl`, `fetch` from `credentials`), whose value is replaced; every other option stays
+- the imports the client needs, added to the ones you wrote; the import of the contract follows `pathAlias` and `client.import`
+- `orpc`, exported with `tanstack-query` and taken out again without it
+
+```ts
+// src/lib/client.ts, edited by hand
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract, {
+    origin: process.env.API_URL!, // from the config: rewritten on every run
+    headers: () => ({ authorization: `Bearer ${token()}` }), // yours: kept
+    interceptors: [onError((error) => console.error(error))],
+  }),
+)
+```
+
+The link is found wherever it is built (`const link = new OpenAPILink(...)` on a line of its own works). Options that are not an object literal are left alone, and so is a file that does not parse. A file with no `OpenAPILink` or no `client` in it is written anew.
 
 ### TanStack Query
 
@@ -216,7 +235,7 @@ client: { 'tanstack-query': true },
 ```
 
 ```ts
-// src/client.ts, after the client
+// src/lib/client.ts, after the client
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 export const orpc = createTanstackQueryUtils(client)
@@ -225,7 +244,7 @@ export const orpc = createTanstackQueryUtils(client)
 ```ts
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { orpc } from './client'
+import { orpc } from './lib/client'
 
 const queryClient = useQueryClient()
 const posts = useQuery(orpc.getPosts.queryOptions({ input: { limit: 10 } }))
@@ -263,13 +282,13 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved
 - User-added imports — only generator-managed imports are updated
 
-New routes are added as stubs. Deleted routes are removed, and a handler file no route maps to any more is deleted.
+New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none; the argument is written again on every run, so it follows the document. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 
 Each handler file is named after the first segment of its paths in kebab-case: `/realTimeEvents` and `/realTimeEvents/{id}` go to `real-time-events.ts`, `/user_profiles` to `user-profiles.ts`, a path that starts with a parameter to `root.ts`, and `/index` to `index-resource.ts`, since `index.ts` is the barrel. Only the filename changes; the procedures keep their names (`getRealTimeEvents`). A procedure is named after its method and the words of its path (`getPostsPostId`). Paths that differ only in what is not a word spell the same name, so every such operation after the shortest path gets a number: `/groups/{id}/epics` is `getGroupsIdEpics` and `/groups/{id}/-/epics` is `getGroupsIdEpics2`. An existing file is the file of a resource when its name is the expected one in another case, when it reads as the same resource (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events.ts`, `Index.ts` for `index-resource.ts`), or else when it differs only in case and in characters that are no letter or digit: it is merged into, keeps its name and is not deleted, so files are never renamed. When several existing files hold the procedures of one resource (`userProfiles.ts` and `user_profiles.ts`, written before kebab-case), one is merged into, and what the others implement of those procedures is carried into it: the handler body, the `.use()` middleware, the calls after `.handler()` and the imports they use. A file carried whole is deleted. One that still holds something else (a helper, an implementation the first file has its own of, or code that does not parse) is left as it is, unexported, for you to move by hand.
 
 ## Full Config Reference
 
-`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into `implement(contract)` stubs and `client` into a typed client (both rejected in server mode). `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
+`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into `implement(contract)` stubs and `client` into a typed client (both rejected in server mode). Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
 
 `pathAlias`, `prefix` and `package` are checked here because they are spliced into the generated code verbatim: a quote, a backslash or whitespace would close a `'...'` literal early.
 
@@ -301,7 +320,7 @@ export default defineConfig({
 
   // Contract mode only: a typed client of the contract over OpenAPILink
   client: {
-    output: 'src/client.ts', // default
+    output: 'src/lib/client.ts', // default
     // '/' (default, the origin of the page) | { env, source? } | { env, import, name? }
     baseUrl: { env: 'VITE_API_URL', source: 'import.meta.env' },
     credentials: 'include', // passed to every fetch
@@ -337,6 +356,8 @@ export default defineConfig({
   exportMediaTypes: true, // generate components.mediaTypes
   exportMediaTypesTypes: true, // export type for each media type schema
 
+  // Contract mode without `components` (and without a flagged kind above) declares
+  // the schemas in src/contract.ts; `components: {}` moves them to src/components/index.ts.
   // `output` (single file) and the per-type fields below are mutually exclusive.
   // `exportTypes` applies only to schemas / parameters / headers / mediaTypes.
   // `split: true` writes one file per entry into a directory.

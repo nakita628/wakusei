@@ -71,11 +71,11 @@ export function readFile(path: string) {
  * change it just caused, so it is part of the contract, not an optimization. An
  * unreadable existing file falls through to the write rather than failing here.
  */
-export function writeFile(path: string, data: string) {
+export function writeFile(path: string, content: string) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const existing = yield* fs.readFileString(path).pipe(Effect.orElseSucceed(() => null))
-    if (existing === data) return
-    yield* fs.writeFileString(path, data)
+    if (existing === content) return
+    yield* fs.writeFileString(path, content)
   })
 }

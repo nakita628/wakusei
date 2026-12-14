@@ -41,16 +41,22 @@ const BUILDERS: {
     options: ComponentCodeOptions,
   ) => readonly ComponentDeclaration[]
 } = {
-  responses: (c, a, o) => makeResponsesDeclarations(c, a, o),
-  parameters: (c, a, o) => makeParametersDeclarations(c, a, o),
-  headers: (c, a, o) => makeHeadersDeclarations(c, a, o),
-  examples: (c, _, o) => makeExamplesDeclarations(c, o),
-  requestBodies: (c, a, o) => makeRequestBodiesDeclarations(c, a, o),
-  securitySchemes: (c, _, o) => makeSecuritySchemesDeclarations(c, o),
-  links: (c, _, o) => makeLinksDeclarations(c, o),
-  callbacks: (c, a, o) => makeCallbacksDeclarations(c, a, o),
-  pathItems: (c, a, o) => makePathItemsDeclarations(c, a, o),
-  mediaTypes: (c, a, o) => makeMediaTypesDeclarations(c, a, o),
+  responses: (components, adapter, options) =>
+    makeResponsesDeclarations(components, adapter, options),
+  parameters: (components, adapter, options) =>
+    makeParametersDeclarations(components, adapter, options),
+  headers: (components, adapter, options) => makeHeadersDeclarations(components, adapter, options),
+  examples: (components, _, options) => makeExamplesDeclarations(components, options),
+  requestBodies: (components, adapter, options) =>
+    makeRequestBodiesDeclarations(components, adapter, options),
+  securitySchemes: (components, _, options) => makeSecuritySchemesDeclarations(components, options),
+  links: (components, _, options) => makeLinksDeclarations(components, options),
+  callbacks: (components, adapter, options) =>
+    makeCallbacksDeclarations(components, adapter, options),
+  pathItems: (components, adapter, options) =>
+    makePathItemsDeclarations(components, adapter, options),
+  mediaTypes: (components, adapter, options) =>
+    makeMediaTypesDeclarations(components, adapter, options),
 }
 
 /**

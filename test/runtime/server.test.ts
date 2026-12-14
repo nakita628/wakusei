@@ -2,14 +2,14 @@
 // the generated chains (route, coerced input, output) with the handler bodies from
 // overlays/handlers merged in, so each request checks generation, merge and validation at once.
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 
 import { OpenAPIHandler } from '@orpc/openapi/fetch'
 import type { AnyRouter } from '@orpc/server'
 import { QueryClient } from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-const generated = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '__generated__')
+const generated = path.resolve(import.meta.dirname, '..', '__generated__')
 
 /** A request against one case's router, answered with its status and parsed body. */
 async function makeRequest(name: string) {
@@ -120,7 +120,7 @@ describe('zod-template client', () => {
       const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
-    const { client } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
+    const { client } = await import(pathToFileURL(path.join(dir, 'lib', 'client.ts')).href)
     expect(await client.getPosts({ limit: 10, status: 'published' })).toStrictEqual([
       { id: 10, title: 'post', status: 'published' },
     ])
@@ -129,7 +129,14 @@ describe('zod-template client', () => {
       title: 'hi',
       status: 'draft',
     })
-    await expect(client.getPosts({ limit: 0 })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    const rejected = await client.getPosts({ limit: 0 }).catch((error: unknown) => error)
+    // The error as oRPC serializes it: what the client was sent.
+    expect(rejected.toJSON()).toStrictEqual({
+      defined: false,
+      code: 'BAD_REQUEST',
+      message: 'Input validation failed',
+      data: { issues: [{ message: 'Too small: expected number to be >=1', path: ['limit'] }] },
+    })
   })
 
   it('fetches and mutates through the TanStack Query utils of the generated client', async () => {
@@ -143,7 +150,7 @@ describe('zod-template client', () => {
       const { response } = await handler.handle(new Request(url, init))
       return response ?? new Response(null, { status: 404 })
     })
-    const { orpc } = await import(pathToFileURL(path.join(dir, 'client.ts')).href)
+    const { orpc } = await import(pathToFileURL(path.join(dir, 'lib', 'client.ts')).href)
     const queryClient = new QueryClient()
     const options = orpc.getPosts.queryOptions({ input: { limit: 10, status: 'published' } })
     expect(await queryClient.query(options)).toStrictEqual([

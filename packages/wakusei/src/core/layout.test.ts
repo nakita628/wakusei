@@ -3,7 +3,12 @@ import path from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
 import type { WakuseiConfig } from './layout.js'
-import { makeRelativeSpecifier, makeSchemasSpecifier, resolveLayout } from './layout.js'
+import {
+  isSchemasInContract,
+  makeRelativeSpecifier,
+  makeSchemasSpecifier,
+  resolveLayout,
+} from './layout.js'
 
 const base: WakuseiConfig = {
   input: 'openapi.yaml',
@@ -120,6 +125,21 @@ describe('resolveLayout', () => {
       [out('src/contract.ts'), undefined],
       [out('src/contract.ts'), out('src/handlers')],
       [out('src/contract.ts'), out('src/api')],
+    ])
+  })
+  it('declares the schemas in the contract when contract mode sets no components', () => {
+    expect(
+      [
+        resolveLayout({ ...base, mode: 'contract' }),
+        resolveLayout({ ...base, mode: 'contract', components: {} }),
+        resolveLayout({ ...base, mode: 'contract', exportResponses: true }),
+        resolveLayout(base),
+      ].map((layout) => [layout.schemas.file, isSchemasInContract(layout)]),
+    ).toStrictEqual([
+      [out('src/contract.ts'), true],
+      [out('src/components/index.ts'), false],
+      [out('src/components/schemas.ts'), false],
+      [out('src/components/index.ts'), false],
     ])
   })
 })

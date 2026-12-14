@@ -42,27 +42,31 @@ async function parseError(config: unknown) {
 
 describe('parseConfig', () => {
   it('fills in the flags and the library of a minimal server config', async () => {
-    expect(await parse(base)).toStrictEqual({ ...base, ...defaults })
+    await expect(parse(base)).resolves.toStrictEqual({ ...base, ...defaults })
   })
 
   it('accepts a contract config with a template directory', async () => {
     const config = { ...base, mode: 'contract', template: { output: 'src/controllers' } }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it('accepts an empty template', async () => {
     const config = { ...base, mode: 'contract', template: {} }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it('fills in the base URL of a client', async () => {
     const config = { ...base, mode: 'contract', client: {} }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults, client: { baseUrl: '/' } })
+    await expect(parse(config)).resolves.toStrictEqual({
+      ...config,
+      ...defaults,
+      client: { baseUrl: '/' },
+    })
   })
 
   it('accepts the TanStack Query utils of a client', async () => {
     const config = { ...base, mode: 'contract', client: { baseUrl: '/', 'tanstack-query': true } }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it.each([
@@ -72,7 +76,7 @@ describe('parseConfig', () => {
     { env: 'API_URL', import: '../env', name: 'config' },
   ])('accepts the client base URL %o as written', async (baseUrl) => {
     const config = { ...base, mode: 'contract', client: { baseUrl, credentials: 'include' } }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it.each([
@@ -84,15 +88,19 @@ describe('parseConfig', () => {
     'https://api.example.com/api/v1-json',
     'http://localhost:3000/openapi',
   ])('accepts %s as input', async (input) => {
-    expect(await parse({ ...base, input })).toStrictEqual({ ...base, input, ...defaults })
+    await expect(parse({ ...base, input })).resolves.toStrictEqual({ ...base, input, ...defaults })
   })
 
   it.each(['zod', 'valibot', 'arktype'])('accepts schema %s', async (schema) => {
-    expect(await parse({ ...base, schema })).toStrictEqual({ ...base, ...defaults, schema })
+    await expect(parse({ ...base, schema })).resolves.toStrictEqual({
+      ...base,
+      ...defaults,
+      schema,
+    })
   })
 
   it('accepts exportSchemasTypes false', async () => {
-    expect(await parse({ ...base, exportSchemasTypes: false })).toStrictEqual({
+    await expect(parse({ ...base, exportSchemasTypes: false })).resolves.toStrictEqual({
       ...base,
       ...defaults,
       exportSchemasTypes: false,
@@ -124,7 +132,7 @@ describe('parseConfig', () => {
         mediaTypes: { output: 'src/components/media.ts', split: false, exportTypes: false },
       },
     }
-    expect(await parse(config)).toStrictEqual({ ...defaults, ...config })
+    await expect(parse(config)).resolves.toStrictEqual({ ...defaults, ...config })
   })
 
   it('accepts the Full Config Reference shape', async () => {
@@ -172,13 +180,13 @@ describe('parseConfig', () => {
         mediaTypes: { output: 'src/mediaTypes', exportTypes: true, split: true },
       },
     } as const
-    expect(await parse(config)).toStrictEqual({ ...defaults, ...config })
+    await expect(parse(config)).resolves.toStrictEqual({ ...defaults, ...config })
   })
 
   it('fills split and exportTypes on a per-type component', async () => {
-    expect(
-      await parse({ ...base, components: { schemas: { output: 'src/schemas.ts' } } }),
-    ).toStrictEqual({
+    await expect(
+      parse({ ...base, components: { schemas: { output: 'src/schemas.ts' } } }),
+    ).resolves.toStrictEqual({
       ...base,
       ...defaults,
       components: { schemas: { output: 'src/schemas.ts', split: false, exportTypes: false } },
@@ -187,7 +195,7 @@ describe('parseConfig', () => {
 
   it('accepts components.output alone', async () => {
     const config = { ...base, components: { output: 'src/components/index.ts' } }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it('accepts components.package next to components.output', async () => {
@@ -195,7 +203,7 @@ describe('parseConfig', () => {
       ...base,
       components: { output: 'packages/api/index.ts', package: '@packages/api' },
     }
-    expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+    await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
   })
 
   it.each(['@packages/schemas', 'schemas', '#schemas'])(
@@ -207,16 +215,24 @@ describe('parseConfig', () => {
           schemas: { output: 'src/schemas.ts', package: value, split: false, exportTypes: false },
         },
       }
-      expect(await parse(config)).toStrictEqual({ ...config, ...defaults })
+      await expect(parse(config)).resolves.toStrictEqual({ ...config, ...defaults })
     },
   )
 
   it.each(['@/', '~/', '#'])('accepts pathAlias %s', async (pathAlias) => {
-    expect(await parse({ ...base, pathAlias })).toStrictEqual({ ...base, pathAlias, ...defaults })
+    await expect(parse({ ...base, pathAlias })).resolves.toStrictEqual({
+      ...base,
+      pathAlias,
+      ...defaults,
+    })
   })
 
   it.each(['/api/v1', '/v1', '/'])('accepts prefix %s', async (prefix) => {
-    expect(await parse({ ...base, prefix })).toStrictEqual({ ...base, prefix, ...defaults })
+    await expect(parse({ ...base, prefix })).resolves.toStrictEqual({
+      ...base,
+      prefix,
+      ...defaults,
+    })
   })
 
   it.each([
@@ -268,7 +284,7 @@ describe('parseConfig', () => {
         mode: 'contract',
         client: { baseUrl: { env: 'API_URL', import: '@/env', name: 'contract' } },
       },
-      'client.baseUrl.name: must not be a name the client file binds itself (client, Client, contract, createORPCClient, RouterContractClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
+      'client.baseUrl.name: must not be a name the client file binds itself (client, contract, createORPCClient, RouterContractClient, JsonifiedClient, OpenAPILink, orpc, createTanstackQueryUtils)',
     ],
     [
       'an unknown client base URL source',
@@ -440,7 +456,7 @@ describe('parseConfig', () => {
       'pathAlias: must be an import prefix, with no whitespace or quotes',
     ],
   ])('rejects %s', async (_, config, message) => {
-    expect(await parseError(config)).toBe(`Invalid config: ${message}`)
+    await expect(parseError(config)).resolves.toBe(`Invalid config: ${message}`)
   })
 })
 
@@ -505,7 +521,7 @@ describe('readConfig', () => {
 
   it('marks a missing config as not found', async () => {
     const dir = useTmpDir({})
-    expect(await read()).toStrictEqual(
+    await expect(read()).resolves.toStrictEqual(
       new ConfigError({
         message: `Config not found: ${path.join(dir, 'wakusei.config.ts')}\nCreate wakusei.config.ts in the current directory, or pass <input>. See https://github.com/nakita628/wakusei#full-config-reference for an example.`,
         notFound: true,
@@ -515,7 +531,7 @@ describe('readConfig', () => {
 
   it('rejects a config without a default export', async () => {
     const dir = useTmpDir({ 'api.config.ts': 'export const config = {}\n' })
-    expect(await read('api.config.ts')).toStrictEqual(
+    await expect(read('api.config.ts')).resolves.toStrictEqual(
       new ConfigError({
         message: `Config must export default object from ${path.join(dir, 'api.config.ts')}\nDid you forget \`export default defineConfig({ ... })\`?`,
       }),
@@ -523,8 +539,10 @@ describe('readConfig', () => {
   })
 
   it('reports a config that does not validate', async () => {
-    useTmpDir({ 'wakusei.config.ts': "export default { input: 'openapi.yaml', mode: 'server' }\n" })
-    expect(await read()).toStrictEqual(
+    useTmpDir({
+      'wakusei.config.ts': "export default { input: 'openapi.yaml', mode: 'server' }\n",
+    })
+    await expect(read()).resolves.toStrictEqual(
       new ConfigError({ message: 'Invalid config: output: Missing key' }),
     )
   })

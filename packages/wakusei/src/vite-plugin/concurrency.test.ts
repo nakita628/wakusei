@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe('wakuseiVite', () => {
   it('never runs two generations at once, so the merge never reads a half-written file', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'log').mockReturnValue(undefined)
     const sentMessages: unknown[] = []
     const watcherCallbacks: ((eventType: string, filePath: string) => void)[] = []
     const plugin = wakuseiVite()

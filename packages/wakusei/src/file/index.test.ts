@@ -37,23 +37,23 @@ describe('readdir', () => {
   it('lists entry names', async () => {
     fs.writeFileSync(path.join(dir, 'a.ts'), '')
     fs.writeFileSync(path.join(dir, 'b.ts'), '')
-    expect([...(await runGenerator(readdir(dir)))].sort()).toStrictEqual(['a.ts', 'b.ts'])
+    expect([...(await runGenerator(readdir(dir)))].toSorted()).toStrictEqual(['a.ts', 'b.ts'])
   })
 
   // Every caller treats "the directory is not there yet" as "nothing in it".
   it('reads a missing directory as empty', async () => {
-    expect(await runGenerator(readdir(path.join(dir, 'missing')))).toStrictEqual([])
+    await expect(runGenerator(readdir(path.join(dir, 'missing')))).resolves.toStrictEqual([])
   })
 })
 
 describe('readFile', () => {
   it('reads UTF-8 contents', async () => {
     fs.writeFileSync(path.join(dir, 'a.ts'), 'const a = 1\n')
-    expect(await runGenerator(readFile(path.join(dir, 'a.ts')))).toBe('const a = 1\n')
+    await expect(runGenerator(readFile(path.join(dir, 'a.ts')))).resolves.toBe('const a = 1\n')
   })
 
   it('reads a missing file as null', async () => {
-    expect(await runGenerator(readFile(path.join(dir, 'missing.ts')))).toBe(null)
+    await expect(runGenerator(readFile(path.join(dir, 'missing.ts')))).resolves.toBeNull()
   })
 
   it('fails on a directory', async () => {

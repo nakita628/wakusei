@@ -20,7 +20,12 @@ import { makeOperationGroups, makeOperations } from '../helper/operations.js'
 import { mergeProcedureFile } from '../merge/index.js'
 import { carryMovedProcedures, resolveHandlerFiles } from './handler-files.js'
 import type { Layout, WakuseiConfig } from './layout.js'
-import { makeRelativeSpecifier, makeSchemasSpecifier, schemasExportTypes } from './layout.js'
+import {
+  isSchemasInContract,
+  makeRelativeSpecifier,
+  makeSchemasSpecifier,
+  schemasExportTypes,
+} from './layout.js'
 
 function makeContext(openapi: OpenAPI, config: WakuseiConfig) {
   const schemas = openapi.components?.schemas
@@ -41,6 +46,13 @@ function makeSchemaImports(
     .map((identifier) => `${identifier}Schema`)
     .toSorted()
     .map((name) => ({ name, from }))
+}
+
+/** The declaration of every `components.schemas` entry, in dependency order. */
+function makeSchemaCodes(openapi: OpenAPI, config: WakuseiConfig) {
+  return makeSchemaDeclarations(openapi.components?.schemas ?? {}, config.schema, {
+    exportTypes: schemasExportTypes(config),
+  }).map((declaration) => declaration.code)
 }
 
 /**
@@ -112,7 +124,11 @@ export function writeServer(openapi: OpenAPI, config: WakuseiConfig, layout: Lay
   )
 }
 
-/** Contract mode: the `@orpc/contract` router, and (with `template`) handler stubs implementing it. */
+/**
+ * Contract mode: the `@orpc/contract` router, and (with `template`) handler stubs implementing
+ * it. The router imports the schemas, or follows their declarations when the layout keeps
+ * them in the contract.
+ */
 export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: Layout) {
   return Effect.gen(function* () {
     const file = layout.contract
@@ -121,7 +137,12 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     const operations = makeOperations(openapi)
     const libraryImports = makeLibraryImports(config.schema)
     const contract = makeContract(operations, context)
-    if (contract !== '') {
+    if (isSchemasInContract(layout)) {
+      const parts = [...makeSchemaCodes(openapi, config), contract].filter((part) => part !== '')
+      if (parts.length > 0) {
+        yield* emit(withImports(parts.join('\n\n'), libraryImports), path.dirname(file), file)
+      }
+    } else if (contract !== '') {
       const from = makeSchemasSpecifier(layout, path.dirname(file))
       const code = withImports(contract, [
         ...libraryImports,
@@ -136,7 +157,7 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     yield* writeHandlerFiles(
       dir,
       makeOperationGroups(operations),
-      (group) => withImports(makeContractImplementations(group), imports),
+      (group) => withImports(makeContractImplementations(group, context), imports),
       new Set([contractImport]),
     )
   })
@@ -150,9 +171,7 @@ export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: s
   const context = makeContext(openapi, config)
   const operations = makeOperations(openapi)
   const parts = [
-    ...makeSchemaDeclarations(openapi.components?.schemas ?? {}, config.schema, {
-      exportTypes: schemasExportTypes(config),
-    }).map((d) => d.code),
+    ...makeSchemaCodes(openapi, config),
     config.mode === 'server'
       ? makeServerProcedures(operations, context)
       : makeContract(operations, context),

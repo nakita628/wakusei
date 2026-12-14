@@ -12,7 +12,12 @@ import type { ImportEntry } from '../helper/imports.js'
 import { withImports } from '../helper/imports.js'
 import { makeLibraryImports } from '../helper/library.js'
 import type { Layout, WakuseiConfig } from './layout.js'
-import { kindExportTypes, makeSchemasSpecifier, schemasExportTypes } from './layout.js'
+import {
+  isSchemasInContract,
+  kindExportTypes,
+  makeSchemasSpecifier,
+  schemasExportTypes,
+} from './layout.js'
 
 type File = { readonly path: string; readonly code: string }
 
@@ -66,9 +71,10 @@ function makeComponentsBarrel(modules: readonly string[]): readonly File[] {
  * Aggregate: one module holds them all. Individual: the schemas
  * (one module, or one file per schema when split) and one file per kind — or one
  * file per entry when that kind's `split` is on — which import the schemas they
- * reference.
+ * reference. Nothing is written when the contract declares the schemas itself.
  */
 export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout: Layout) {
+  if (isSchemasInContract(layout)) return Effect.void
   const components = openapi.components ?? {}
   const adapter = makeAdapter(config.schema)
   const libraryImports = makeLibraryImports(config.schema)
@@ -82,7 +88,7 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
 
   if (layout.aggregate) {
     const parts = [
-      ...declarations.map((d) => d.code),
+      ...declarations.map((declaration) => declaration.code),
       ...layout.components.map((target) =>
         makeComponentCode(target.kind, components, adapter, kindOptions(target.kind)),
       ),
@@ -103,14 +109,20 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
       : [
           {
             path: layout.schemas.file,
-            code: withImports(declarations.map((d) => d.code).join('\n\n'), libraryImports),
+            code: withImports(
+              declarations.map((declaration) => declaration.code).join('\n\n'),
+              libraryImports,
+            ),
           },
         ]
   const splitFiles = layout.components
     .filter((target) => target.split)
     .flatMap((target) => {
       const from = makeSchemasSpecifier(layout, target.file)
-      const schemaImports = declarations.map((d) => ({ name: d.varName, from }))
+      const schemaImports = declarations.map((declaration) => ({
+        name: declaration.varName,
+        from,
+      }))
       return writeSplitFiles(
         target.file,
         makeComponentDeclarations(target.kind, components, adapter, kindOptions(target.kind)),
@@ -132,7 +144,7 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
       .join('\n\n')
     if (code === '') return []
     const from = makeSchemasSpecifier(layout, path.dirname(file))
-    const schemaImports = declarations.map((d) => ({ name: d.varName, from }))
+    const schemaImports = declarations.map((declaration) => ({ name: declaration.varName, from }))
     return [{ path: file, code: withImports(code, [...libraryImports, ...schemaImports]) }]
   })
   const schemasModule = schemaFiles.length > 0 && !layout.schemas.split ? [layout.schemas.file] : []

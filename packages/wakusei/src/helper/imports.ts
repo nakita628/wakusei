@@ -24,7 +24,7 @@ export function makeImports(code: string, candidates: readonly ImportEntry[]) {
   const used = collectFreeIdentifiers(code)
   const referenced = candidates.filter((entry) => used.has(entry.name))
   const modules = referenced
-    .filter((entry, index) => referenced.findIndex((e) => e.name === entry.name) === index)
+    .filter((entry, index) => referenced.findIndex((other) => other.name === entry.name) === index)
     .reduce(
       (acc, entry) => acc.set(entry.from, [...(acc.get(entry.from) ?? []), entry]),
       new Map<string, readonly ImportEntry[]>(),
