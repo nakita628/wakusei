@@ -15,7 +15,5 @@ export default defineConfig({
     semi: false,
     sortPackageJson: true,
     experimentalSortImports: {},
-    // Written by hekireki, in its own style.
-    ignorePatterns: ['apps/todo/src/db/schema.ts'],
   },
 })
