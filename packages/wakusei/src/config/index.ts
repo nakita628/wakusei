@@ -264,7 +264,7 @@ const ComponentsSchema = Schema.Struct({
   .annotate({
     title: 'Components output',
     description:
-      'Destination for `components`. Either `output` (with its `package`) for one file, or per-type fields that each get their own target. Each per-type field takes `split`; schemas, parameters, headers and mediaTypes also take `exportTypes`, and schemas takes `package`.',
+      'Destination for `components`. Left out in contract mode, with no kind flagged, the schemas are declared in `src/contract.ts`; `{}` writes them to `src/components/index.ts`. Either `output` (with its `package`) for one file, or per-type fields that each get their own target. Each per-type field takes `split`; schemas, parameters, headers and mediaTypes also take `exportTypes`, and schemas takes `package`.',
     examples: [
       { output: 'src/components/index.ts' },
       {
@@ -431,7 +431,8 @@ const sharedFields = {
   input: InputSchema,
   format: Schema.optionalKey(
     Schema.declare<FormatConfig>(
-      (u): u is FormatConfig => typeof u === 'object' && u !== null && !Array.isArray(u),
+      (value): value is FormatConfig =>
+        typeof value === 'object' && value !== null && !Array.isArray(value),
       {
         message: 'must be an oxfmt FormatConfig object',
         description: 'oxfmt `FormatConfig` applied to every generated file.',

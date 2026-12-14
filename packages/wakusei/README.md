@@ -130,7 +130,7 @@ export * from './orpc'
 
 ## Examples
 
-[`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each. [`apps/todo`](https://github.com/nakita628/wakusei/tree/main/apps/todo) is a whole todo app on a generated contract: a React page, Drizzle, and the router served by oRPC alone. [`apps/todo`](https://github.com/nakita628/wakusei/tree/main/apps/todo) is a whole todo app on a generated contract: a React page, Drizzle, and the router served by oRPC alone.
+[`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.
 
 ## CLI
 
@@ -288,7 +288,7 @@ Each handler file is named after the first segment of its paths in kebab-case: `
 
 ## Full Config Reference
 
-`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into `implement(contract)` stubs and `client` into a typed client (both rejected in server mode). `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
+`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into `implement(contract)` stubs and `client` into a typed client (both rejected in server mode). Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
 
 `pathAlias`, `prefix` and `package` are checked here because they are spliced into the generated code verbatim: a quote, a backslash or whitespace would close a `'...'` literal early.
 
@@ -356,6 +356,8 @@ export default defineConfig({
   exportMediaTypes: true, // generate components.mediaTypes
   exportMediaTypesTypes: true, // export type for each media type schema
 
+  // Contract mode without `components` (and without a flagged kind above) declares
+  // the schemas in src/contract.ts; `components: {}` moves them to src/components/index.ts.
   // `output` (single file) and the per-type fields below are mutually exclusive.
   // `exportTypes` applies only to schemas / parameters / headers / mediaTypes.
   // `split: true` writes one file per entry into a directory.

@@ -232,7 +232,7 @@ function listFiles(dir: string) {
     .readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((entry) => fs.statSync(path.join(dir, entry)).isFile())
     .map((entry) => entry.replaceAll('\\', '/'))
-    .sort()
+    .toSorted()
 }
 
 describe('server mode', () => {
@@ -488,8 +488,21 @@ export const getRealTimeEvents = os
       ),
     )
     await generate({ input: 'kebab.yaml' })
-    expect(read('src/handlers/real-time-events.ts')).toContain('return []')
-    expect(listFiles('src/handlers')).toContain('real-time-events.ts')
+    expect(read('src/handlers/real-time-events.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getRealTimeEvents = os
+  .meta(openapi({ method: 'GET', path: '/realTimeEvents' }))
+  .handler(async () => {
+    return []
+  })
+`)
+    expect(listFiles('src/handlers')).toStrictEqual([
+      'index.ts',
+      'real-time-events.ts',
+      'user-api-keys.ts',
+      'user-profiles.ts',
+    ])
   })
 
   it('merges into an existing file named in another case, keeping its name', async () => {
@@ -509,8 +522,26 @@ export const getRealTimeEvents = os
       'user-api-keys.ts',
       'user_profiles.ts',
     ])
-    expect(read('src/handlers/realTimeEvents.ts')).toContain("return 'kept'")
-    expect(read('src/handlers/user_profiles.ts')).toContain("return 'kept'")
+    expect(read('src/handlers/realTimeEvents.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getRealTimeEvents = os
+  .meta(openapi({ method: 'GET', path: '/realTimeEvents' }))
+  .handler(async () => {
+    return 'kept'
+  })
+`)
+    expect(read('src/handlers/user_profiles.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    return 'kept'
+  })
+`)
     expect(read('src/handlers/index.ts')).toBe(
       "export * from './realTimeEvents'\nexport * from './user-api-keys'\nexport * from './user_profiles'\n",
     )
@@ -535,7 +566,14 @@ export const getRealTimeEvents = os
       'नमस्ते.ts',
       'ユーザー.ts',
     ])
-    expect(read('src/handlers/index.ts')).toContain("export * from './index-resource'")
+    expect(read('src/handlers/index.ts')).toBe(`export * from './café'
+export * from './index-resource'
+export * from './real-time-events'
+export * from './user-api-keys'
+export * from './user-profiles'
+export * from './नमस्ते'
+export * from './ユーザー'
+`)
   })
 
   it('hands an existing file to one group only, and keeps a second file of a group', async () => {
@@ -553,17 +591,35 @@ export const getRealTimeEvents = os
     fs.writeFileSync('src/handlers/real_time_events.ts', "export const helper = 'kept'\n")
     await generate({ input: 'kebab.yaml' })
     const files = listFiles('src/handlers')
-    expect(files).toContain('ab_c.ts')
-    expect(files).toContain('a_bc.ts')
-    expect(read('src/handlers/ab_c.ts')).toContain("path: '/ab_c'")
-    expect(read('src/handlers/ab_c.ts')).not.toContain("path: '/a_bc'")
-    expect(read('src/handlers/a_bc.ts')).toContain("path: '/a_bc'")
-    expect(files).toContain('real_time_events.ts')
+    expect(files).toStrictEqual([
+      'a_bc.ts',
+      'ab_c.ts',
+      'index.ts',
+      'realTimeEvents.ts',
+      'real_time_events.ts',
+      'user-api-keys.ts',
+      'user-profiles.ts',
+    ])
+    expect(read('src/handlers/ab_c.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getAbC = os.meta(openapi({ method: 'GET', path: '/ab_c' })).handler(async () => {})
+`)
+    expect(read('src/handlers/a_bc.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler(async () => {})
+`)
     expect(read('src/handlers/real_time_events.ts')).toBe("export const helper = 'kept'\n")
     const barrel = read('src/handlers/index.ts').split('\n').filter(Boolean)
     expect(barrel).toHaveLength(new Set(barrel).size)
-    expect(barrel).toContain("export * from './realTimeEvents'")
-    expect(barrel).not.toContain("export * from './real_time_events'")
+    expect(barrel).toStrictEqual([
+      "export * from './a_bc'",
+      "export * from './ab_c'",
+      "export * from './realTimeEvents'",
+      "export * from './user-api-keys'",
+      "export * from './user-profiles'",
+    ])
   })
 
   it('gives a file that differs only in case to its own resource first', async () => {
@@ -579,11 +635,25 @@ export const getRealTimeEvents = os
     fs.writeFileSync('src/handlers/Index.ts', "export const helper2 = 'kept Index'\n")
     await generate({ input: 'kebab.yaml' })
     const files = listFiles('src/handlers')
-    expect(files).toContain('a-bc.ts')
-    expect(files).not.toContain('abc.ts')
-    expect(files).not.toContain('index-resource.ts')
-    expect(read('src/handlers/ABC.ts')).toContain("path: '/ABC'")
-    expect(read('src/handlers/Index.ts')).toContain("path: '/Index'")
+    expect(files).toStrictEqual([
+      'ABC.ts',
+      'Index.ts',
+      'a-bc.ts',
+      'index.ts',
+      'real-time-events.ts',
+      'user-api-keys.ts',
+      'user-profiles.ts',
+    ])
+    expect(read('src/handlers/ABC.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getABC = os.meta(openapi({ method: 'GET', path: '/ABC' })).handler(async () => {})
+`)
+    expect(read('src/handlers/Index.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getIndex = os.meta(openapi({ method: 'GET', path: '/Index' })).handler(async () => {})
+`)
   })
 
   describe('two existing files of one resource', () => {
@@ -672,8 +742,28 @@ export const getUserProfilesId = os
         "import { os } from '@orpc/server'\nimport { openapi } from '@orpc/openapi'\n\nexport const getUserProfilesId = os.handler(async ({ input }) => {})\n",
       )
       await generate({ input: 'kebab.yaml' })
-      expect(listFiles('src/handlers')).not.toContain('user_profiles.ts')
-      expect(read('src/handlers/userProfiles.ts')).toContain('return db.profiles.findMany()')
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+      ])
+      expect(read('src/handlers/userProfiles.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { db } from '../db'
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async () => {
+    return db.profiles.findMany()
+  })
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {})
+`)
     })
 
     it('keeps a second file whose procedure the first implements otherwise', async () => {
@@ -681,21 +771,101 @@ export const getUserProfilesId = os
       const other = LIST.replace('findMany()', 'findOthers()')
       fs.writeFileSync('src/handlers/user_profiles.ts', `${FIND}\n${other.split('\n\n')[1]}`)
       await generate({ input: 'kebab.yaml' })
-      expect(listFiles('src/handlers')).toContain('user_profiles.ts')
-      expect(read('src/handlers/user_profiles.ts')).toContain('findOthers()')
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+        'user_profiles.ts',
+      ])
+      expect(read('src/handlers/user_profiles.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { db, cache } from '../db'
+import { auth } from '../middleware'
+import { unused } from '../unused'
+
+export const getUserProfilesId = os
+  .use(auth)
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async ({ input }) => {
+    return db.profiles.findOthers()
+  })
+`)
       const merged = read('src/handlers/userProfiles.ts')
-      expect(merged).toContain('return db.profiles.findMany()')
-      expect(merged).toContain('return cache.get(input.id) ?? db.profiles.find(input.id)')
-      expect(read('src/handlers/index.ts')).not.toContain('user_profiles')
+      expect(merged).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { db } from '../db'
+import { cache } from '../db'
+import { auth } from '../middleware'
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async () => {
+    return db.profiles.findMany()
+  })
+
+export const getUserProfilesId = os
+  .use(auth)
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+`)
+      expect(read('src/handlers/index.ts')).toBe(`export * from './real-time-events'
+export * from './user-api-keys'
+export * from './userProfiles'
+`)
     })
 
     it('keeps a second file that holds a statement that is no procedure', async () => {
       fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
       fs.writeFileSync('src/handlers/user_profiles.ts', `${FIND}\nconst TTL = 60\n`)
       await generate({ input: 'kebab.yaml' })
-      expect(listFiles('src/handlers')).toContain('user_profiles.ts')
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+        'user_profiles.ts',
+      ])
       expect(read('src/handlers/user_profiles.ts')).toBe(`${FIND}\nconst TTL = 60\n`)
-      expect(read('src/handlers/userProfiles.ts')).toContain('cache.get(input.id)')
+      expect(read('src/handlers/userProfiles.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { db } from '../db'
+import { cache } from '../db'
+import { auth } from '../middleware'
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async () => {
+    return db.profiles.findMany()
+  })
+
+export const getUserProfilesId = os
+  .use(auth)
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+`)
     })
 
     it('keeps both files as they are while the first does not parse', async () => {
@@ -718,7 +888,12 @@ export const getUserProfilesId = os
         "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\nimport { db } from '../db'\n\nconst os = implement(contract)\n\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  return db.find(input.id)\n})\n",
       )
       await generate({ input: 'kebab.yaml', mode: 'contract', template: {} })
-      expect(listFiles('src/handlers')).not.toContain('user_profiles.ts')
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'user-profiles.ts',
+      ])
       expect(read('src/handlers/user-profiles.ts')).toBe(
         own
           .replace(
@@ -743,16 +918,90 @@ export const getUserProfilesId = os
       'user-api-keys.ts',
       'user-profiles.ts',
     ])
-    expect(read('src/handlers/RealTime_Events.ts')).toContain(
-      'export const getRealTimeEvents = os.getRealTimeEvents.handler',
-    )
+    expect(read('src/handlers/RealTime_Events.ts')).toBe(`import { implement } from '@orpc/server'
+import { contract } from '../contract'
+
+const os = implement(contract)
+
+export const getRealTimeEvents = os.getRealTimeEvents.handler(async () => {})
+`)
   })
 })
 
 describe('contract mode', () => {
-  it('writes the contract, and no handlers without template', async () => {
+  it('writes the contract with the schemas in it, and no handlers without template', async () => {
     await generate({ mode: 'contract' })
+    expect(listFiles('src')).toStrictEqual(['contract.ts'])
+    expect(read('src/contract.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
+
+export type PostSchema = z.infer<typeof PostSchema>
+
+export const CreatePostSchema = z.object({ title: z.string() })
+
+export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+
+export const contract = {
+  getPosts: oc
+    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .input(
+      z.object({
+        limit: z
+          .preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1).max(100),
+          )
+          .exactOptional(),
+      }),
+    )
+    .output(z.array(PostSchema)),
+  postPosts: oc
+    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .input(CreatePostSchema)
+    .output(PostSchema),
+  getPostsPostId: oc
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    )
+    .output(PostSchema),
+  deletePostsPostId: oc
+    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    ),
+} as const
+`)
+  })
+
+  it('imports the schemas from their own module once components is set', async () => {
+    await generate({ mode: 'contract', components: {} })
     expect(listFiles('src')).toStrictEqual(['components/index.ts', 'contract.ts'])
+    expect(read('src/contract.ts').split('\n')[3]).toBe(
+      "import { CreatePostSchema, PostSchema } from './components'",
+    )
     expect(read('src/contract.ts')).toBe(`import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
@@ -810,6 +1059,21 @@ export const contract = {
 `)
   })
 
+  it('writes the schemas alone into the contract for a document with no operation', async () => {
+    fs.writeFileSync(
+      'openapi.yaml',
+      'openapi: 3.1.0\ninfo:\n  title: Schemas\n  version: 1.0.0\npaths: {}\ncomponents:\n  schemas:\n    Tag:\n      type: string\n',
+    )
+    await generate({ mode: 'contract' })
+    expect(listFiles('src')).toStrictEqual(['contract.ts'])
+    expect(read('src/contract.ts')).toBe(`import * as z from 'zod'
+
+export const TagSchema = z.string()
+
+export type TagSchema = z.infer<typeof TagSchema>
+`)
+  })
+
   it('writes handler stubs implementing the contract with template', async () => {
     await generate({ mode: 'contract', template: {} })
     expect(read('src/handlers/posts.ts')).toBe(`import { implement } from '@orpc/server'
@@ -828,7 +1092,6 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
   it('writes the handler stubs to template.output', async () => {
     await generate({ mode: 'contract', template: { output: 'src/controllers' } })
     expect(listFiles('src')).toStrictEqual([
-      'components/index.ts',
       'contract.ts',
       'controllers/index.ts',
       'controllers/posts.ts',
@@ -875,7 +1138,7 @@ import { OpenAPILink } from '@orpc/openapi/fetch'
 
   it('writes a client of the contract into src/lib, with no origin: the link takes that of the page', async () => {
     await generate({ mode: 'contract', client: {} })
-    expect(listFiles('src')).toStrictEqual(['components/index.ts', 'contract.ts', 'lib/client.ts'])
+    expect(listFiles('src')).toStrictEqual(['contract.ts', 'lib/client.ts'])
     expect(read('src/lib/client.ts')).toBe(`${header}import { contract } from '../contract'
 
 export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
@@ -916,14 +1179,30 @@ export const orpc = createTanstackQueryUtils(client)
 
   it('writes no TanStack Query utils when tanstack-query is off', async () => {
     await generate({ mode: 'contract', client: { 'tanstack-query': false } })
-    expect(read('src/lib/client.ts')).not.toContain('tanstack')
+    expect(read('src/lib/client.ts')).toBe(`import { createORPCClient } from '@orpc/client'
+import type { RouterContractClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi'
+import { OpenAPILink } from '@orpc/openapi/fetch'
+import { contract } from '../contract'
+
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract),
+)
+`)
   })
 
   it('reads the base URL from import.meta.env by default', async () => {
     await generate({ mode: 'contract', client: { baseUrl: { env: 'VITE_API_URL' } } })
-    expect(read('src/lib/client.ts')).toContain(
-      'new OpenAPILink(contract, { origin: import.meta.env.VITE_API_URL! })',
-    )
+    expect(read('src/lib/client.ts')).toBe(`import { createORPCClient } from '@orpc/client'
+import type { RouterContractClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi'
+import { OpenAPILink } from '@orpc/openapi/fetch'
+import { contract } from '../contract'
+
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract, { origin: import.meta.env.VITE_API_URL! }),
+)
+`)
   })
 
   it('reads the base URL from an environment object a module exports', async () => {
@@ -1022,7 +1301,16 @@ export const orpc = createTanstackQueryUtils(client)
     fs.mkdirSync('src/lib', { recursive: true })
     fs.writeFileSync('src/lib/client.ts', 'export const nothing = 1\n')
     await generate({ mode: 'contract', client: {} })
-    expect(read('src/lib/client.ts')).toContain('new OpenAPILink(contract)')
+    expect(read('src/lib/client.ts')).toBe(`import { createORPCClient } from '@orpc/client'
+import type { RouterContractClient } from '@orpc/contract'
+import type { JsonifiedClient } from '@orpc/openapi'
+import { OpenAPILink } from '@orpc/openapi/fetch'
+import { contract } from '../contract'
+
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract),
+)
+`)
   })
 
   it('leaves a client that does not parse as it is', async () => {
@@ -1036,16 +1324,247 @@ export const orpc = createTanstackQueryUtils(client)
 describe('readonly', () => {
   it('ends the contract with `as const` whatever readonly is, in its module and in a single file', async () => {
     await generate({ mode: 'contract' })
-    expect(read('src/contract.ts').endsWith('} as const\n')).toBe(true)
+    expect(read('src/contract.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
+
+export type PostSchema = z.infer<typeof PostSchema>
+
+export const CreatePostSchema = z.object({ title: z.string() })
+
+export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+
+export const contract = {
+  getPosts: oc
+    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .input(
+      z.object({
+        limit: z
+          .preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1).max(100),
+          )
+          .exactOptional(),
+      }),
+    )
+    .output(z.array(PostSchema)),
+  postPosts: oc
+    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .input(CreatePostSchema)
+    .output(PostSchema),
+  getPostsPostId: oc
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    )
+    .output(PostSchema),
+  deletePostsPostId: oc
+    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    ),
+} as const
+`)
     await generate({ mode: 'contract', readonly: true, output: 'api.ts' })
-    expect(read('api.ts').endsWith('} as const\n')).toBe(true)
+    expect(read('api.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
+
+export type PostSchema = z.infer<typeof PostSchema>
+
+export const CreatePostSchema = z.object({ title: z.string() })
+
+export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+
+export const contract = {
+  getPosts: oc
+    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .input(
+      z.object({
+        limit: z
+          .preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1).max(100),
+          )
+          .exactOptional(),
+      }),
+    )
+    .output(z.array(PostSchema)),
+  postPosts: oc
+    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .input(CreatePostSchema)
+    .output(PostSchema),
+  getPostsPostId: oc
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    )
+    .output(PostSchema),
+  deletePostsPostId: oc
+    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    ),
+} as const
+`)
   })
 
   it('exports the router alone from the contract, and leaves the server procedures as they are', async () => {
-    await generate({ mode: 'contract' })
-    expect(read('src/contract.ts').match(/^export /gmu)).toStrictEqual(['export '])
+    await generate({ mode: 'contract', components: {} })
+    expect(read('src/contract.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { CreatePostSchema, PostSchema } from './components'
+
+export const contract = {
+  getPosts: oc
+    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .input(
+      z.object({
+        limit: z
+          .preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1).max(100),
+          )
+          .exactOptional(),
+      }),
+    )
+    .output(z.array(PostSchema)),
+  postPosts: oc
+    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .input(CreatePostSchema)
+    .output(PostSchema),
+  getPostsPostId: oc
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    )
+    .output(PostSchema),
+  deletePostsPostId: oc
+    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    ),
+} as const
+`)
     await generate({ mode: 'server', readonly: true, output: 'server' })
-    expect(read('server/src/handlers/posts.ts')).not.toContain('as const')
+    expect(read('server/src/handlers/posts.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { CreatePostSchema, PostSchema } from '../components'
+
+export const getPosts = os
+  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .input(
+    z.object({
+      limit: z
+        .preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1).max(100),
+        )
+        .exactOptional(),
+    }),
+  )
+  .output(z.array(PostSchema))
+  .handler(async ({ input }) => {})
+
+export const postPosts = os
+  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .input(CreatePostSchema)
+  .output(PostSchema)
+  .handler(async ({ input }) => {})
+
+export const getPostsPostId = os
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .output(PostSchema)
+  .handler(async ({ input }) => {})
+
+export const deletePostsPostId = os
+  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .handler(async ({ input }) => {})
+`)
   })
 })
 
@@ -1067,20 +1586,127 @@ describe('a server written for oRPC 1', () => {
           '$1\n    return { id: 1, title: input.title }\n  }',
         ),
     )
-    expect(read(file)).toContain('.use(auth)\n  .route(')
+    expect(read(file)).toBe(`import { os } from '@orpc/server'
+import { auth } from '../auth'
+import * as z from 'zod'
+import { CreatePostSchema, PostSchema } from '../components'
+
+export const getPosts = os
+  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .input(
+    z.object({
+      limit: z
+        .preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1).max(100),
+        )
+        .exactOptional(),
+    }),
+  )
+  .output(z.array(PostSchema))
+  .handler(async ({ input }) => {})
+
+export const postPosts = os
+  .use(auth)
+  .route({ method: 'POST', path: '/posts', successStatus: 201 })
+  .input(CreatePostSchema)
+  .output(PostSchema)
+  .handler(async ({ input }) => {
+    return { id: 1, title: input.title }
+  })
+
+export const getPostsPostId = os
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .output(PostSchema)
+  .handler(async ({ input }) => {})
+
+export const deletePostsPostId = os
+  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .handler(async ({ input }) => {})
+`)
     await generate({ mode: 'server' })
     const merged = read(file)
-    expect(merged).toContain("import { openapi } from '@orpc/openapi'")
-    expect(merged).toContain("import { auth } from '../auth'")
-    expect(merged).toContain(`export const postPosts = os
+    expect(merged).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { CreatePostSchema, PostSchema } from '../components'
+import { auth } from '../auth'
+
+export const getPosts = os
+  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .input(
+    z.object({
+      limit: z
+        .preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1).max(100),
+        )
+        .exactOptional(),
+    }),
+  )
+  .output(z.array(PostSchema))
+  .handler(async ({ input }) => {})
+
+export const postPosts = os
   .use(auth)
   .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
     return { id: 1, title: input.title }
-  })`)
-    expect(merged).not.toContain('.route(')
+  })
+
+export const getPostsPostId = os
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .output(PostSchema)
+  .handler(async ({ input }) => {})
+
+export const deletePostsPostId = os
+  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .handler(async ({ input }) => {})
+`)
     await generate({ mode: 'server' })
     expect(read(file)).toBe(merged)
   })
@@ -1507,6 +2133,15 @@ describe('failures', () => {
       }),
     )
     expect(fs.existsSync('src')).toBe(false)
+  })
+
+  it('writes the handler stubs of a contract into another package: they import the contract alone', async () => {
+    fs.mkdirSync('packages/api', { recursive: true })
+    fs.writeFileSync('packages/api/package.json', '{"name":"@packages/api"}')
+    await generate({ mode: 'contract', template: { output: 'packages/api/src' } })
+    expect(read('packages/api/src/posts.ts').split('\n')[1]).toBe(
+      "import { contract } from '../../../src/contract'",
+    )
   })
 
   it('fails with ClientImportError when the client is in another package without client.import', async () => {

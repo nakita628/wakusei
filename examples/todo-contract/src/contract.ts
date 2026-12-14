@@ -2,7 +2,9 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 
-import { TodoSchema } from './components'
+export const TodoSchema = z.object({ id: z.string(), title: z.string(), done: z.boolean() })
+
+export type TodoSchema = z.infer<typeof TodoSchema>
 
 export const contract = {
   getTodos: oc
