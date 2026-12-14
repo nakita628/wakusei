@@ -582,6 +582,150 @@ export const getRealTimeEvents = os
     expect(read('src/handlers/Index.ts')).toContain("path: '/Index'")
   })
 
+  describe('two existing files of one resource', () => {
+    const FOLDED_SPEC = KEBAB_SPEC.replace(
+      'paths:\n',
+      'paths:\n  /userProfiles:\n    get:\n      responses:\n        "200":\n          description: OK\n',
+    )
+    const LIST = `import { os } from '@orpc/server'
+import { db } from '../db'
+
+export const getUserProfiles = os
+  .route({ method: 'GET', path: '/userProfiles' })
+  .handler(async ({ input }) => {
+    return db.profiles.findMany()
+  })
+`
+    const FIND = `import { os } from '@orpc/server'
+import * as z from 'zod'
+import { db, cache } from '../db'
+import { auth } from '../middleware'
+import { unused } from '../unused'
+
+export const getUserProfilesId = os
+  .use(auth)
+  .route({ method: 'GET', path: '/user_profiles/{id}' })
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+`
+
+    beforeEach(() => {
+      fs.writeFileSync('kebab.yaml', FOLDED_SPEC)
+      fs.mkdirSync('src/handlers', { recursive: true })
+    })
+
+    it('carries the implementations of the second file into the first, and deletes it', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      fs.writeFileSync('src/handlers/user_profiles.ts', FIND)
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+      ])
+      expect(read('src/handlers/userProfiles.ts')).toBe(`import { os } from '@orpc/server'
+import * as z from 'zod'
+import { db } from '../db'
+import { cache } from '../db'
+import { auth } from '../middleware'
+
+export const getUserProfiles = os
+  .route({ method: 'GET', path: '/userProfiles' })
+  .handler(async ({ input }) => {
+    return db.profiles.findMany()
+  })
+
+export const getUserProfilesId = os
+  .use(auth)
+  .route({ method: 'GET', path: '/user_profiles/{id}' })
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+`)
+      expect(read('src/handlers/index.ts')).toBe(
+        "export * from './real-time-events'\nexport * from './user-api-keys'\nexport * from './userProfiles'\n",
+      )
+      const first = read('src/handlers/userProfiles.ts')
+      await generate({ input: 'kebab.yaml' })
+      expect(read('src/handlers/userProfiles.ts')).toBe(first)
+    })
+
+    it('deletes a second file that holds stubs alone', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      fs.writeFileSync(
+        'src/handlers/user_profiles.ts',
+        "import { os } from '@orpc/server'\n\nexport const getUserProfilesId = os.handler(async ({ input }) => {})\n",
+      )
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).not.toContain('user_profiles.ts')
+      expect(read('src/handlers/userProfiles.ts')).toContain('return db.profiles.findMany()')
+    })
+
+    it('keeps a second file whose procedure the first implements otherwise', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      const other = LIST.replace('findMany()', 'findOthers()')
+      fs.writeFileSync('src/handlers/user_profiles.ts', `${FIND}\n${other.split('\n\n')[1]}`)
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).toContain('user_profiles.ts')
+      expect(read('src/handlers/user_profiles.ts')).toContain('findOthers()')
+      const merged = read('src/handlers/userProfiles.ts')
+      expect(merged).toContain('return db.profiles.findMany()')
+      expect(merged).toContain('return cache.get(input.id) ?? db.profiles.find(input.id)')
+      expect(read('src/handlers/index.ts')).not.toContain('user_profiles')
+    })
+
+    it('keeps a second file that holds a statement that is no procedure', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      fs.writeFileSync('src/handlers/user_profiles.ts', `${FIND}\nconst TTL = 60\n`)
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).toContain('user_profiles.ts')
+      expect(read('src/handlers/user_profiles.ts')).toBe(`${FIND}\nconst TTL = 60\n`)
+      expect(read('src/handlers/userProfiles.ts')).toContain('cache.get(input.id)')
+    })
+
+    it('keeps both files as they are while the first does not parse', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', 'export const = ;\n')
+      fs.writeFileSync('src/handlers/user_profiles.ts', FIND)
+      const parsed = await Effect.runPromise(
+        parseConfig({ input: 'kebab.yaml', mode: 'server', output: '.' }),
+      )
+      const error = await runGeneratorError(orpc(parsed))
+      expect(error._tag).toBe('FormatError')
+      expect(read('src/handlers/userProfiles.ts')).toBe('export const = ;\n')
+      expect(read('src/handlers/user_profiles.ts')).toBe(FIND)
+    })
+
+    it('carries the implementations in contract mode', async () => {
+      await generate({ input: 'kebab.yaml', mode: 'contract', template: {} })
+      const own = read('src/handlers/user-profiles.ts')
+      fs.writeFileSync(
+        'src/handlers/user_profiles.ts',
+        "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\nimport { db } from '../db'\n\nconst os = implement(contract)\n\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  return db.find(input.id)\n})\n",
+      )
+      await generate({ input: 'kebab.yaml', mode: 'contract', template: {} })
+      expect(listFiles('src/handlers')).not.toContain('user_profiles.ts')
+      expect(read('src/handlers/user-profiles.ts')).toBe(
+        own
+          .replace(
+            "import { contract } from '../contract'\n",
+            "import { contract } from '../contract'\nimport { db } from '../db'\n",
+          )
+          .replace(
+            '\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {})',
+            '\n\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  return db.find(input.id)\n})',
+          ),
+      )
+    })
+  })
+
   it('regenerates a file renamed by hand in place', async () => {
     await generate({ input: 'kebab.yaml', mode: 'contract', template: {} })
     fs.renameSync('src/handlers/real-time-events.ts', 'src/handlers/RealTime_Events.ts')

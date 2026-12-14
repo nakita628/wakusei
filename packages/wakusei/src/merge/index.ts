@@ -8,7 +8,7 @@ import type {
   Program,
 } from 'oxc-parser'
 
-import { parseSource, textOf, walk } from '../syntax/index.js'
+import { descendantsWhere, parseSource, textOf, walk } from '../syntax/index.js'
 
 /** The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded. */
 const GENERATED_METHODS: ReadonlySet<string> = new Set(['route', 'input', 'output', 'handler'])
@@ -97,18 +97,21 @@ function chainCalls(node: Node): readonly ChainCall[] {
   return calls
 }
 
+/** The procedure a top-level statement declares, when it is `export const name = …`. */
+function procedureOf(statement: Program['body'][number]): Procedure | undefined {
+  if (
+    statement.type !== 'ExportNamedDeclaration' ||
+    statement.declaration?.type !== 'VariableDeclaration'
+  ) {
+    return undefined
+  }
+  const declarator = statement.declaration.declarations[0]
+  if (declarator?.id.type !== 'Identifier') return undefined
+  return { name: declarator.id.name, statement, calls: chainCalls(declarator) }
+}
+
 function procedures(source: Source): readonly Procedure[] {
-  return source.program.body.flatMap((statement) => {
-    if (
-      statement.type !== 'ExportNamedDeclaration' ||
-      statement.declaration?.type !== 'VariableDeclaration'
-    ) {
-      return []
-    }
-    const declarator = statement.declaration.declarations[0]
-    if (declarator?.id.type !== 'Identifier') return []
-    return [{ name: declarator.id.name, statement, calls: chainCalls(declarator) }]
-  })
+  return source.program.body.flatMap((statement) => procedureOf(statement) ?? [])
 }
 
 function findCall(procedure: Procedure, method: string) {
@@ -252,4 +255,167 @@ export function mergeProcedureFile(
     .map((statement) => textOf(generated, statement))
   const imports = mergeImports(existingFile, generatedFile, managed)
   return `${[imports, ...preamble, ...sections].filter((part) => part !== '').join('\n\n')}\n`
+}
+
+/** The procedures a handler file exports, by name; `undefined` for a file that does not parse. */
+export function procedureNames(code: string): ReadonlySet<string> | undefined {
+  const source = parse(code)
+  if (source.errors.length > 0) return undefined
+  return new Set(procedures(source).map((procedure) => procedure.name))
+}
+
+/** Every identifier name in `code`. */
+function identifierNames(code: string) {
+  return new Set(
+    descendantsWhere(
+      parseSource(code).program,
+      (node): node is Node & { readonly name: string } => node.type === 'Identifier',
+    ).map((node) => node.name),
+  )
+}
+
+/** The names the imports of a file bind. */
+function importedNames(source: Source) {
+  return new Set(
+    importsOf(source).flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
+  )
+}
+
+/**
+ * An import of `source` with only the specifiers that bind one of `names`, or `undefined`
+ * when it binds none: `import d, { a, b as c } from 'x'` for `a` and `c` is
+ * `import { a, b as c } from 'x'`.
+ */
+function importOf(source: Source, decl: ImportDeclaration, names: ReadonlySet<string>) {
+  const kept = decl.specifiers.filter((specifier) => names.has(specifier.local.name))
+  if (kept.length === 0) return undefined
+  if (kept.length === decl.specifiers.length) return importText(source.code, decl)
+  const named = kept
+    .filter((specifier) => specifier.type === 'ImportSpecifier')
+    .map((specifier) => textOf(source.code, specifier))
+  const clauses = [
+    ...kept
+      .filter((specifier) => specifier.type !== 'ImportSpecifier')
+      .map((specifier) => textOf(source.code, specifier)),
+    ...(named.length > 0 ? [`{${named.join(',')}}`] : []),
+  ]
+  const kind = decl.importKind === 'type' ? 'import type ' : 'import '
+  return `${kind}${clauses.join(',')} from ${textOf(source.code, decl.source)}`
+}
+
+/**
+ * Carries into `code` what the user wrote in `existingCode` for the procedures `code` still
+ * has as stubs (handler body, `.use()` middleware, calls after `.handler(...)`), with the
+ * imports they refer to that `code` does not bind yet. A procedure `code` already
+ * implements keeps its own. For procedures that moved from another handler file, as the
+ * files written before kebab case do: `code` is the file of their resource, merged with its
+ * own existing file first. `managed` lists the project modules whose imports the generator owns.
+ */
+export function mergeProcedureBodies(
+  existingCode: string,
+  code: string,
+  managed: ReadonlySet<string> = new Set(),
+) {
+  const existingFile = parse(existingCode)
+  const file = parse(code)
+  if (existingFile.errors.length > 0 || file.errors.length > 0) return code
+  const customizations = new Map(
+    procedures(existingFile).map((procedure) => [
+      procedure.name,
+      extractCustomization(existingFile, procedure),
+    ]),
+  )
+  const moved = procedures(file).flatMap((procedure) => {
+    const custom = customizations.get(procedure.name)
+    if (
+      custom === undefined ||
+      !hasUserCode(custom) ||
+      !findCall(procedure, 'handler') ||
+      hasUserCode(extractCustomization(file, procedure))
+    ) {
+      return []
+    }
+    return [{ statement: procedure.statement, text: mergeChain(file, procedure, custom) }]
+  })
+  if (moved.length === 0) return code
+  const used = identifierNames(moved.map((entry) => entry.text).join('\n'))
+  const bound = importedNames(file)
+  const wanted = new Set([...used].filter((name) => !bound.has(name)))
+  const isOwned = (specifier: string) =>
+    managed.has(specifier) ||
+    GENERATED_PACKAGES.some((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`))
+  const imports = importsOf(existingFile)
+    .filter((decl) => !isOwned(decl.source.value))
+    .flatMap((decl) => importOf(existingFile, decl, wanted) ?? [])
+  const body = moved
+    .toSorted((a, b) => b.statement.start - a.statement.start)
+    .reduce(
+      (text, entry) =>
+        `${text.slice(0, entry.statement.start)}${entry.text}${text.slice(entry.statement.end)}`,
+      code,
+    )
+  if (imports.length === 0) return body
+  const end = importsOf(file).at(-1)?.end
+  return end === undefined
+    ? `${imports.join('\n')}\n\n${body}`
+    : `${body.slice(0, end)}\n${imports.join('\n')}${body.slice(end)}`
+}
+
+/** A statement as it reads whatever its formatting: its text without whitespace and `;`. */
+function statementKey(source: Source, statement: Program['body'][number]) {
+  return textOf(source.code, statement).replaceAll(/[\s;]/gu, '')
+}
+
+function isSameCustomization(a: Customization, b: Customization) {
+  return (
+    a.handlerBody === b.handlerBody &&
+    a.postHandler === b.postHandler &&
+    a.useNodes.length === b.useNodes.length &&
+    a.useNodes.every(
+      (node, index) =>
+        node.text === b.useNodes[index]?.text &&
+        node.beforeMethod === b.useNodes[index]?.beforeMethod,
+    )
+  )
+}
+
+/**
+ * Whether nothing of `existingCode` is lost once it is deleted: it parses, it holds nothing
+ * but imports, procedures and what the generator writes beside them in `codes`
+ * (`const os = implement(contract)`), and what the user wrote for each procedure is in one
+ * of `codes` (carried there by {@link mergeProcedureBodies}). A stub is no one's code. Any
+ * other statement (a helper, a constant) is the user's and cannot be carried, and neither
+ * can an implementation of a procedure that `codes` implement otherwise.
+ */
+export function isCarriedWhole(existingCode: string, codes: readonly string[]) {
+  const existingFile = parse(existingCode)
+  if (existingFile.errors.length > 0) return false
+  const files = codes.map(parse)
+  const held = new Map(
+    files.flatMap((file) =>
+      procedures(file).map(
+        (procedure) => [procedure.name, extractCustomization(file, procedure)] as const,
+      ),
+    ),
+  )
+  const generated = new Set(
+    files.flatMap((file) =>
+      file.program.body
+        .filter(
+          (statement) =>
+            statement.type !== 'ImportDeclaration' && procedureOf(statement) === undefined,
+        )
+        .map((statement) => statementKey(file, statement)),
+    ),
+  )
+  return existingFile.program.body.every((statement) => {
+    if (statement.type === 'ImportDeclaration') return true
+    if (generated.has(statementKey(existingFile, statement))) return true
+    const procedure = procedureOf(statement)
+    if (procedure === undefined || !findCall(procedure, 'handler')) return false
+    const custom = extractCustomization(existingFile, procedure)
+    if (!hasUserCode(custom)) return true
+    const carried = held.get(procedure.name)
+    return carried !== undefined && isSameCustomization(custom, carried)
+  })
 }

@@ -5,7 +5,7 @@ import type { OpenAPI } from 'oas-truth'
 import { makeSchemaIdentifiers } from 'oas-truth'
 
 import { EMIT_CONCURRENCY, emit } from '../emit/index.js'
-import { readdir, readFile, unlink } from '../file/index.js'
+import { unlink } from '../file/index.js'
 import {
   makeContract,
   makeContractImplementations,
@@ -16,8 +16,9 @@ import type { ImportEntry } from '../helper/imports.js'
 import { withImports } from '../helper/imports.js'
 import { makeLibraryImports } from '../helper/library.js'
 import type { OperationInfo } from '../helper/operations.js'
-import { makeOperationGroups, makeOperations, makeResourceName } from '../helper/operations.js'
+import { makeOperationGroups, makeOperations } from '../helper/operations.js'
 import { mergeProcedureFile } from '../merge/index.js'
+import { carryMovedProcedures, resolveHandlerFiles } from './handler-files.js'
 import type { Layout, WakuseiConfig } from './layout.js'
 import { makeRelativeSpecifier, makeSchemasSpecifier, schemasExportTypes } from './layout.js'
 
@@ -42,82 +43,12 @@ function makeSchemaImports(
     .map((name) => ({ name, from }))
 }
 
-/** A handler file name (as NFC) with case and every character that is no letter, mark or digit ignored. */
-function makeFileKey(file: string) {
-  return path
-    .basename(file, '.ts')
-    .normalize('NFC')
-    .replaceAll(/[^\p{L}\p{M}\p{N}]/gu, '')
-    .toLowerCase()
-}
-
-/** A file name as a case-insensitive filesystem compares it. */
-function fold(file: string) {
-  return file.normalize('NFC').toLowerCase()
-}
-
-/** The resource an existing handler file was written for, read from its base name. */
-function makeFileResource(file: string) {
-  return makeResourceName(`/${path.basename(file, '.ts')}`)
-}
-
-/**
- * Each group paired with its file, no existing file (compared without case, as on a
- * case-insensitive filesystem) handed to two groups. Every group first takes a file named
- * `<name>.ts` in any case, then a file whose base name reads as the same resource
- * (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events`, `Index.ts` for
- * `index-resource`), then a file that differs only in case and separators; otherwise the
- * expected `<name>.ts` is written. A project whose files were written under another name keeps
- * them; nothing is renamed.
- */
-function resolveHandlerFiles(
-  groups: ReadonlyMap<string, readonly OperationInfo[]>,
-  existing: readonly string[],
-) {
-  const names = [...groups.keys()]
-  const taken = new Set(names.map((name) => fold(`${name}.ts`)))
-  const resolved = new Map<string, string>()
-  const passes: readonly ((name: string, file: string) => boolean)[] = [
-    (name, file) => fold(file) === fold(`${name}.ts`),
-    (name, file) => makeFileResource(file) === name,
-    (name, file) => makeFileKey(file) === makeFileKey(name),
-  ]
-  for (const [index, matches] of passes.entries()) {
-    for (const name of names) {
-      if (resolved.has(name)) continue
-      const file = existing.find(
-        (entry) => (index === 0 || !taken.has(fold(entry))) && matches(name, entry),
-      )
-      if (file === undefined) continue
-      resolved.set(name, file)
-      taken.add(fold(file))
-    }
-  }
-  return [...groups].map(
-    ([name, operations]) => [resolved.get(name) ?? `${name}.ts`, operations] as const,
-  )
-}
-
 /**
  * One merged file per resource group and an `index.ts` barrel. Existing handler bodies
- * survive through `mergeProcedureFile`; `.ts` files no group's name matches any more are deleted.
+ * survive through `mergeProcedureFile`, and those a procedure has in another existing file are
+ * carried into the file of its group (`carryMovedProcedures`). A `.ts` file no group takes is
+ * deleted, but for a second file of a group that still holds what could not be carried.
  */
-function writeHandlerFile(
-  dir: string,
-  file: string,
-  operations: readonly OperationInfo[],
-  makeCode: (operations: readonly OperationInfo[]) => string,
-  managed: ReadonlySet<string>,
-) {
-  return Effect.gen(function* () {
-    const filePath = path.join(dir, file)
-    const code = makeCode(operations)
-    const existing = yield* readFile(filePath)
-    const merged = existing === null ? code : mergeProcedureFile(existing, code, managed)
-    yield* emit(merged, dir, filePath)
-  })
-}
-
 function writeHandlerFiles(
   dir: string,
   groups: ReadonlyMap<string, readonly OperationInfo[]>,
@@ -125,36 +56,39 @@ function writeHandlerFiles(
   managed: ReadonlySet<string>,
 ) {
   return Effect.gen(function* () {
-    const existing = (yield* readdir(dir))
-      .filter((entry) => entry.endsWith('.ts') && entry !== 'index.ts')
-      .toSorted()
-    const files = resolveHandlerFiles(groups, existing)
-    yield* Effect.forEach(
-      files,
-      ([file, operations]) => writeHandlerFile(dir, file, operations, makeCode, managed),
-      { concurrency: EMIT_CONCURRENCY, discard: true },
+    const handlerFiles = yield* resolveHandlerFiles(dir, groups)
+    const { fileOf, existing } = handlerFiles
+    const { codes, kept } = carryMovedProcedures(
+      handlerFiles,
+      new Map(
+        [...groups].map(([group, operations]) => {
+          const code = makeCode(operations)
+          const own = existing.get(fileOf.get(group) ?? '')
+          return [group, own === undefined ? code : mergeProcedureFile(own, code, managed)]
+        }),
+      ),
+      managed,
     )
+    const files = [...groups.keys()].map((group) => ({
+      name: fileOf.get(group) ?? `${group}.ts`,
+      code: codes.get(group) ?? '',
+    }))
+    yield* Effect.forEach(files, (file) => emit(file.code, dir, path.join(dir, file.name)), {
+      concurrency: EMIT_CONCURRENCY,
+      discard: true,
+    })
     if (files.length > 0) {
       const barrel = files
-        .map(([file]) => path.basename(file, '.ts'))
+        .map((file) => path.basename(file.name, '.ts'))
         .toSorted()
         .map((name) => `export*from'./${name}'`)
         .join('\n')
       yield* emit(barrel, dir, path.join(dir, 'index.ts'))
     }
-    // A second file of a group (`userProfiles.ts` beside `user_profiles.ts`) may still hold
-    // hand-written code, so only a file no group's name matches is deleted.
-    const names = new Set(groups.keys())
-    const keys = new Set([...names].map(makeFileKey))
-    const written = new Set(files.map(([file]) => file))
+    const expected = new Set([...files.map((file) => file.name), ...kept])
     yield* Effect.forEach(
-      existing.filter(
-        (entry) =>
-          !written.has(entry) &&
-          !names.has(makeFileResource(entry)) &&
-          !keys.has(makeFileKey(entry)),
-      ),
-      (entry) => unlink(path.join(dir, entry)),
+      [...existing.keys()].filter((file) => !expected.has(file)),
+      (file) => unlink(path.join(dir, file)),
       { concurrency: EMIT_CONCURRENCY, discard: true },
     )
   })
