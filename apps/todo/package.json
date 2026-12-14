@@ -6,13 +6,11 @@
     "generate": "wakusei && prisma generate",
     "migrate": "drizzle-kit generate && drizzle-kit migrate",
     "dev": "vp dev",
-    "dev:hono": "tsx watch src/server/hono.ts",
-    "dev:pure": "tsx watch src/server/pure.ts",
+    "dev:api": "tsx watch src/api/index.ts",
     "build": "vp build",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
     "@libsql/client": "^0.18.0",
     "@orpc/client": "2.0.0-beta.55",
     "@orpc/contract": "2.0.0-beta.55",
@@ -24,7 +22,6 @@
     "@tanstack/react-router": "^1.171.0",
     "drizzle-orm": "^0.45.4",
     "effect": "4.1.7",
-    "hono": "^5.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hot-toast": "^2.6.1",

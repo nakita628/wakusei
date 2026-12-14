@@ -6,6 +6,5 @@ import { defineConfig } from 'vite-plus'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { tsconfigPaths: true },
-  // The API is whichever server is up: `dev:hono` or `dev:pure`.
   server: { proxy: { '/api': 'http://localhost:3000' } },
 })

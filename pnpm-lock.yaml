@@ -263,9 +263,6 @@ importers:
 
   apps/todo:
     dependencies:
-      '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@5.0.3)
       '@libsql/client':
         specifier: ^0.18.0
         version: 0.18.0
@@ -299,9 +296,6 @@ importers:
       effect:
         specifier: 4.1.7
         version: 4.1.7
-      hono:
-        specifier: ^5.0.3
-        version: 5.0.3
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -4278,10 +4272,6 @@ packages:
     resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
-    engines: {node: '>=22.12.0'}
-
   hookified@1.15.1:
     resolution: {integrity: sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg==}
 
@@ -6081,10 +6071,6 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.26)':
     dependencies:
       hono: 4.13.26
-
-  '@hono/node-server@2.1.11(hono@5.0.3)':
-    dependencies:
-      hono: 5.0.3
 
   '@hono/zod-openapi@1.6.4(hono@4.13.26)(zod@4.6.7)':
     dependencies:
@@ -8596,8 +8582,6 @@ snapshots:
       - vite-plus
 
   hono@4.13.26: {}
-
-  hono@5.0.3: {}
 
   hookified@1.15.1: {}
 
