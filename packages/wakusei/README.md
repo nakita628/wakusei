@@ -130,7 +130,7 @@ export * from './orpc'
 
 ## Examples
 
-[`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.
+[`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each. [`apps/todo`](https://github.com/nakita628/wakusei/tree/main/apps/todo) is a whole todo app on a generated contract: a React page, Drizzle, and the same router served through the Hono adapter and by oRPC alone. [`apps/todo`](https://github.com/nakita628/wakusei/tree/main/apps/todo) is a whole todo app on a generated contract: a React page, Drizzle, and the same router served through the Hono adapter and by oRPC alone.
 
 ## CLI
 

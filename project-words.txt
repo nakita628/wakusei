@@ -4,6 +4,7 @@
 apidevtools
 arktype
 artipacked
+autoincrement
 autorelease
 bsdtar
 checksummed
@@ -12,11 +13,13 @@ GOARCH
 hekireki
 heyapi
 Jsonified
+libsql
 Metavar
 msgpackr
 msvc
 nakita
 openssf
+paralleldrive
 picklist
 pipefail
 rhysd
@@ -29,6 +32,7 @@ textlint
 textlintrc
 typebox
 unstub
+usecases
 voidzero
 wakusei
 zizmor
