@@ -64,20 +64,46 @@ describe('mergeClientFile', () => {
         ),
         withOrigin,
       ),
-    ).toContain('new OpenAPILink(contract, {origin:env.API_URL, headers: { a: "b" } })')
+    ).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract, {origin:env.API_URL, headers: { a: "b" } }))`)
   })
 
   it('replaces the value of an option the config sets, a shorthand or a method included', () => {
-    expect(mergeOptions("{ url: '/api', origin: 'http://old' }")).toContain(
-      "new OpenAPILink(contract, { url: '/api', origin: env.API_URL })",
-    )
-    expect(mergeOptions('{ origin }')).toContain(
-      'new OpenAPILink(contract, { origin:env.API_URL })',
-    )
-    expect(mergeOptions('{ origin() { return "x" } }')).toContain(
-      'new OpenAPILink(contract, { origin:env.API_URL })',
-    )
-    expect(mergeOptions('{}')).toContain('new OpenAPILink(contract, {origin:env.API_URL})')
+    expect(mergeOptions("{ url: '/api', origin: 'http://old' }"))
+      .toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract, { url: '/api', origin: env.API_URL }))`)
+    expect(mergeOptions('{ origin }')).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract, { origin:env.API_URL }))`)
+    expect(mergeOptions('{ origin() { return "x" } }'))
+      .toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract, { origin:env.API_URL }))`)
+    expect(mergeOptions('{}')).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract, {origin:env.API_URL}))`)
   })
 
   it('leaves options that are not an object literal to the user', () => {
@@ -145,17 +171,47 @@ export const client = createORPCClient(new OpenAPILink(contract))
 
   it('adds orpc when the config asks for it, and takes out what it wrote when it no longer does', () => {
     const added = mergeClientFile(`${makeClientFile(parts)}\n`, withQuery)
-    expect(added).toContain("import {createTanstackQueryUtils} from '@orpc/tanstack-query'")
-    expect(added.endsWith('\n\nexport const orpc=createTanstackQueryUtils(client)\n')).toBe(true)
+    expect(added).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+import {createTanstackQueryUtils} from '@orpc/tanstack-query'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract))
+
+
+export const orpc=createTanstackQueryUtils(client)
+`)
     const removed = mergeClientFile(added, parts)
-    expect(removed).not.toContain('createTanstackQueryUtils')
-    expect(removed).not.toContain('orpc =')
+    expect(removed).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract))
+
+
+
+`)
   })
 
   it('keeps an orpc the user built another way', () => {
     const existing = `${makeClientFile(parts)}\n\nexport const orpc = makeUtils(client)\n`
     expect(mergeClientFile(existing, parts)).toBe(existing)
-    expect(mergeClientFile(existing, withQuery)).toContain('export const orpc = makeUtils(client)')
+    expect(mergeClientFile(existing, withQuery)).toBe(`import {createORPCClient} from '@orpc/client'
+import type {RouterContractClient} from '@orpc/contract'
+import type {JsonifiedClient} from '@orpc/openapi'
+import {OpenAPILink} from '@orpc/openapi/fetch'
+import {contract} from './contract'
+import {createTanstackQueryUtils} from '@orpc/tanstack-query'
+
+export const client:JsonifiedClient<RouterContractClient<typeof contract>>=createORPCClient(new OpenAPILink(contract))
+
+export const orpc = makeUtils(client)
+`)
   })
 
   it('returns a file that does not parse as it is', () => {

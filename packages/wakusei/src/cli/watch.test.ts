@@ -120,14 +120,14 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
 
     const cli = startCli(['--watch'])
     try {
-      expect(await until(() => cli.output().includes('👀 Watching'))).toBe(true)
+      await expect(until(() => cli.output().includes('👀 Watching'))).resolves.toBe(true)
       expect(fs.existsSync(path.join(dir, 'a.ts'))).toBe(true)
 
-      expect(
-        await writeUntil(config, contractConfig('./openapi.json', './b.ts'), () =>
+      await expect(
+        writeUntil(config, contractConfig('./openapi.json', './b.ts'), () =>
           fs.existsSync(path.join(dir, 'b.ts')),
         ),
-      ).toBe(true)
+      ).resolves.toBe(true)
     } finally {
       await Effect.runPromise(Fiber.interrupt(cli.fiber))
     }
@@ -147,15 +147,17 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
 
     const cli = startCli(['--watch'])
     try {
-      expect(await until(() => cli.output().includes('👀 Watching'))).toBe(true)
+      await expect(until(() => cli.output().includes('👀 Watching'))).resolves.toBe(true)
 
-      expect(await writeUntil(input, '{ not json', () => cli.output().includes('❌'))).toBe(true)
+      await expect(
+        writeUntil(input, '{ not json', () => cli.output().includes('❌')),
+      ).resolves.toBe(true)
 
-      expect(
-        await writeUntil(input, JSON.stringify(withWidgets), () =>
+      await expect(
+        writeUntil(input, JSON.stringify(withWidgets), () =>
           fs.readFileSync(contract, 'utf8').includes('getWidgets'),
         ),
-      ).toBe(true)
+      ).resolves.toBe(true)
     } finally {
       await Effect.runPromise(Fiber.interrupt(cli.fiber))
     }
@@ -171,17 +173,17 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
 
     const cli = startCli(['--watch'])
     try {
-      expect(await until(() => cli.output().includes('👀 Watching'))).toBe(true)
+      await expect(until(() => cli.output().includes('👀 Watching'))).resolves.toBe(true)
       expect(cli.output().split('\n')[0]).toBe(
         '❌ Invalid config: schema: Expected "zod" | "valibot" | "arktype"',
       )
       expect(fs.existsSync(path.join(dir, 'contract.ts'))).toBe(false)
 
-      expect(
-        await writeUntil(config, contractConfig('./openapi.json', './contract.ts'), () =>
+      await expect(
+        writeUntil(config, contractConfig('./openapi.json', './contract.ts'), () =>
           fs.existsSync(path.join(dir, 'contract.ts')),
         ),
-      ).toBe(true)
+      ).resolves.toBe(true)
     } finally {
       await Effect.runPromise(Fiber.interrupt(cli.fiber))
     }
@@ -201,21 +203,21 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
 
     const cli = startCli(['--watch'])
     try {
-      expect(await until(() => cli.output().includes(path.join(dir, 'a')))).toBe(true)
+      await expect(until(() => cli.output().includes(path.join(dir, 'a')))).resolves.toBe(true)
 
-      expect(
-        await writeUntil(config, contractConfig('./b/openapi.json', './contract.ts'), () =>
+      await expect(
+        writeUntil(config, contractConfig('./b/openapi.json', './contract.ts'), () =>
           cli.output().includes(path.join(dir, 'b')),
         ),
-      ).toBe(true)
+      ).resolves.toBe(true)
 
       // Editing the document in the directory the config now names has to rerun. The round
       // restarted to follow it, so this is a second watcher with its own window.
-      expect(
-        await writeUntil(path.join(dir, 'b', 'openapi.json'), JSON.stringify(withWidgets), () =>
+      await expect(
+        writeUntil(path.join(dir, 'b', 'openapi.json'), JSON.stringify(withWidgets), () =>
           fs.readFileSync(contract, 'utf8').includes('getWidgets'),
         ),
-      ).toBe(true)
+      ).resolves.toBe(true)
     } finally {
       await Effect.runPromise(Fiber.interrupt(cli.fiber))
     }

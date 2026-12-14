@@ -99,22 +99,22 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
   it('is a dev-only plugin whose buildStart does nothing', async () => {
     const plugin = wakuseiVite()
     expect(plugin.name).toBe('wakusei-vite')
-    await expect(plugin.buildStart()).resolves.toBe(undefined)
+    await expect(plugin.buildStart()).resolves.toBeUndefined()
   })
 
   it('keeps the config file out of HMR, and nothing else', () => {
     const plugin = wakuseiVite()
     const { server } = createMockServer(base)
-    expect(plugin.handleHotUpdate({ file: path.join(process.cwd(), 'src/app.ts'), server })).toBe(
-      undefined,
-    )
+    expect(
+      plugin.handleHotUpdate({ file: path.join(process.cwd(), 'src/app.ts'), server }),
+    ).toBeUndefined()
     expect(
       plugin.handleHotUpdate({ file: path.join(process.cwd(), 'wakusei.config.ts'), server }),
     ).toStrictEqual([])
   })
 
   it('reloads and regenerates once for one config save, however many events Vite sends', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, sentMessages, watcherCallbacks } = createMockServer(base)
     plugin.configureServer(server)
@@ -141,7 +141,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
   })
 
   it('loads the config, watches it and its input documents, generates and reloads', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, addedPaths, sentMessages, watcherCallbacks } = createMockServer(base)
     plugin.configureServer(server)
@@ -159,18 +159,17 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
       path.join(cwd, '**/*.tsp'),
     ])
     expect(watcherCallbacks).toHaveLength(1)
-    expect(
-      vi
-        .mocked(server.ssrLoadModule)
-        .mock.calls[0]?.[0].startsWith(`${path.join(cwd, 'wakusei.config.ts')}?t=`),
-    ).toBe(true)
-    expect(server.moduleGraph.invalidateAll).toHaveBeenCalledTimes(1)
+    // The query is the time of the load, which is what makes Vite read the file again.
+    expect(vi.mocked(server.ssrLoadModule).mock.calls[0]?.[0].replace(/\d+$/u, '<time>')).toBe(
+      `${path.join(cwd, 'wakusei.config.ts')}?t=<time>`,
+    )
+    expect(server.moduleGraph.invalidateAll).toHaveBeenCalledOnce()
     expect(log.mock.calls).toStrictEqual([['🪐 wakusei'], ['✅ wakusei: generated successfully']])
     expect(fs.existsSync('src/handlers/posts.ts')).toBe(true)
   })
 
   it('invalidates the cached config module when Vite resolves it', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, sentMessages } = createMockServer(base)
     const moduleNode = { id: '/resolved/wakusei.config.ts' }
@@ -193,7 +192,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
     ],
     ['a config that is not an object', 42, '❌ wakusei config: Config must export default object'],
   ])('reports %s and generates nothing', async (_, config, message) => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const error = vi.spyOn(console, 'error').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, sentMessages } = createMockServer(config)
     plugin.configureServer(server)
@@ -206,7 +205,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
   })
 
   it('reports a module that fails to load', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const error = vi.spyOn(console, 'error').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server } = createMockServer(base)
     server.ssrLoadModule = () => Promise.reject(new Error('module load failed'))
@@ -218,7 +217,7 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
   })
 
   it('keeps hand-written handler bodies when the spec changes', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, sentMessages, watcherCallbacks } = createMockServer(base)
     plugin.configureServer(server)
@@ -248,7 +247,7 @@ export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).hand
   })
 
   it('empties the split schemas directory before regenerating it', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     fs.mkdirSync('src/schemas', { recursive: true })
     fs.writeFileSync('src/schemas/removed.ts', 'export const RemovedSchema = 1\n')
     const plugin = wakuseiVite()
@@ -261,12 +260,16 @@ export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).hand
     await eventually(() => {
       expect(sentMessages).toHaveLength(1)
     })
-    expect(fs.readdirSync('src/schemas').sort()).toStrictEqual(['draft.ts', 'index.ts', 'post.ts'])
+    expect(fs.readdirSync('src/schemas').toSorted()).toStrictEqual([
+      'draft.ts',
+      'index.ts',
+      'post.ts',
+    ])
     expect(log.mock.calls[1]).toStrictEqual(['🧹 schemas: cleaned 1 files'])
   })
 
   it('empties a split kind directory before regenerating it', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     fs.writeFileSync(
       'openapi.yaml',
       `${SPEC}
@@ -286,12 +289,12 @@ export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).hand
     await eventually(() => {
       expect(sentMessages).toHaveLength(1)
     })
-    expect(fs.readdirSync('src/responses').sort()).toStrictEqual(['index.ts', 'notFound.ts'])
+    expect(fs.readdirSync('src/responses').toSorted()).toStrictEqual(['index.ts', 'notFound.ts'])
     expect(log.mock.calls[1]).toStrictEqual(['🧹 responses: cleaned 1 files'])
   })
 
   it('removes outputs the edited config no longer names', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()
     const { server, sentMessages, watcherCallbacks, state } = createMockServer({
       ...base,
@@ -310,6 +313,12 @@ export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).hand
     })
 
     expect(fs.readdirSync('src/components')).toStrictEqual(['index.ts'])
-    expect(log.mock.calls).toContainEqual([`🧹 cleanup: ${path.resolve('src/components/api.ts')}`])
+    expect(log.mock.calls).toStrictEqual([
+      ['🪐 wakusei'],
+      ['✅ wakusei: generated successfully'],
+      [`🧹 cleanup: ${path.resolve('src/components/api.ts')}`],
+      ['🪐 wakusei'],
+      ['✅ wakusei: generated successfully'],
+    ])
   })
 })

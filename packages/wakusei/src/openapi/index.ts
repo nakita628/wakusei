@@ -1,5 +1,5 @@
 import { Data, Effect } from 'effect'
-import * as truth from 'oas-truth'
+import { parseOpenAPI as parseDocument } from 'oas-truth'
 
 /** The document could not be read, compiled or parsed into an OpenAPI object. */
 export class OpenAPIError extends Data.TaggedError('OpenAPIError')<{
@@ -10,7 +10,7 @@ export class OpenAPIError extends Data.TaggedError('OpenAPIError')<{
  * Whether oas-truth's `parseOpenAPI` takes this input: a `.yaml`, `.yml`, `.json` or `.tsp`
  * path, or an http(s) URL. oas-truth 0.8 types its input this narrowly.
  */
-function isOpenAPIInput(input: string): input is Parameters<typeof truth.parseOpenAPI>[0] {
+function isOpenAPIInput(input: string): input is Parameters<typeof parseDocument>[0] {
   return (
     ['.yaml', '.yml', '.json', '.tsp'].some((extension) => input.endsWith(extension)) ||
     input.startsWith('http://') ||
@@ -31,7 +31,7 @@ export function parseOpenAPI(input: string) {
       })
     }
     const result = yield* Effect.tryPromise({
-      try: () => truth.parseOpenAPI(input),
+      try: () => parseDocument(input),
       catch: (error) =>
         new OpenAPIError({ message: error instanceof Error ? error.message : String(error) }),
     })

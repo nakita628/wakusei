@@ -36,8 +36,10 @@ export default defineConfig({
     // (`no-undef`, `unicorn/prefer-global-this`) tell `process` apart from a typo.
     env: { node: true, es2024: true },
     // Setting `plugins` replaces oxlint's default list — restate the defaults, then add
-    // import / promise / node / jsdoc.
-    plugins: ['typescript', 'unicorn', 'oxc', 'import', 'promise', 'node', 'jsdoc'],
+    // import / promise / node / jsdoc, and jest for the tests: its rules read `describe` / `it` /
+    // `expect` by name, which is how the tests call them through `vite-plus/test`, and it has
+    // rules the vitest plugin has no counterpart of (`no-restricted-matchers`, `no-export`).
+    plugins: ['typescript', 'unicorn', 'oxc', 'import', 'promise', 'node', 'jsdoc', 'jest'],
     // The repository conventions a glob cannot express (Effect program shape, function
     // declarations, predicate naming); see lint/custom.js.
     jsPlugins: ['./lint/custom.js'],
@@ -60,6 +62,59 @@ export default defineConfig({
     // correctness / suspicious / perf are already errors via `categories`; this list
     // adds pedantic / style / restriction / nursery rules.
     rules: {
+      // The tests (jest plugin). Codegen tests own a byte-for-byte contract: equality is strict,
+      // a primitive is compared with toBe, and nothing is a snapshot — the expected text is in
+      // the test, where a reviewer reads it. A test runs, is named once, and asserts
+      // unconditionally.
+      'jest/valid-expect': ['error', { maxArgs: 2 }],
+      'jest/no-identical-title': 'error',
+      'jest/no-disabled-tests': 'error',
+      'jest/no-focused-tests': 'error',
+      'jest/no-duplicate-hooks': 'error',
+      'jest/no-test-return-statement': 'error',
+      // A hook that sets up a directory or a server asserts that it did.
+      'jest/no-standalone-expect': [
+        'error',
+        { additionalTestBlockFunctions: ['beforeAll', 'beforeEach', 'afterAll', 'afterEach'] },
+      ],
+      'jest/no-done-callback': 'error',
+      'jest/no-export': 'error',
+      'jest/no-alias-methods': 'error',
+      'jest/prefer-to-be': 'error',
+      'jest/prefer-strict-equal': 'error',
+      'jest/prefer-to-have-length': 'error',
+      'jest/prefer-equality-matcher': 'error',
+      'jest/prefer-comparison-matcher': 'error',
+      'jest/prefer-todo': 'error',
+      'jest/no-restricted-matchers': [
+        'error',
+        {
+          toMatchSnapshot: 'Write the expected value out with toBe / toStrictEqual.',
+          toMatchInlineSnapshot: 'Write the expected value out with toBe / toStrictEqual.',
+          toThrowErrorMatchingSnapshot: 'Name the error the call throws.',
+          toThrowErrorMatchingInlineSnapshot: 'Name the error the call throws.',
+          toEqual: 'Use toStrictEqual: toEqual passes on undefined properties and other classes.',
+          // A matcher that checks part of a value lets a regression in the rest of it pass. The
+          // rule matches the start of the chain, so `expect(x).not.toContain()` is
+          // `not.toContain`: each matcher is restricted behind every modifier too.
+          ...Object.fromEntries(
+            Object.entries({
+              toContain: 'Compare the whole value with toBe / toStrictEqual.',
+              toContainEqual: 'Compare the whole value with toStrictEqual.',
+              toMatch: 'Compare the whole string with toBe.',
+              toMatchObject: 'Compare the whole object with toStrictEqual.',
+              toHaveProperty: 'Compare the whole object with toStrictEqual.',
+              toBeDefined: 'Compare with the value itself.',
+              toBeTruthy: 'Compare with the value itself.',
+              toBeFalsy: 'Compare with the value itself.',
+            }).flatMap(([matcher, message]) =>
+              ['', 'not.', 'resolves.', 'rejects.', 'resolves.not.', 'rejects.not.'].map(
+                (modifier) => [`${modifier}${matcher}`, message],
+              ),
+            ),
+          ),
+        },
+      ],
       'custom/effect-gen-return': 'error',
       'custom/no-effect-fn': 'error',
       'custom/no-effect-flatmap': 'error',
@@ -75,6 +130,16 @@ export default defineConfig({
       // `src/context` is the one place a `Context` service is declared; anywhere else a
       // function takes what it needs as an argument, or reads a service of that layer.
       'custom/no-effect-context': 'error',
+      // Purpose: make a test compare the whole value, so a regression in the rest cannot pass.
+      // NG:      expect(code.includes('z.string()')).toBe(true)
+      // NG:      expect(result).toStrictEqual(expect.objectContaining({ ok: true }))
+      // OK:      expect(code).toBe("export const NameSchema = z.string()")
+      'custom/no-partial-assertion': 'error',
+      // Purpose: keep a comment from pointing at a Markdown file that does not exist.
+      // oxlint-disable-next-line custom/no-dangling-doc-reference -- the NG example names a missing file on purpose
+      // NG:      // `as OpenAPI` is allowed (CLAUDE.md type safety #1).   <- no CLAUDE.md
+      // OK:      // `as OpenAPI` is the single sanctioned cast in `src`.
+      'custom/no-dangling-doc-reference': 'error',
       eqeqeq: 'error',
       'no-var': 'error',
       'prefer-const': 'error',
@@ -102,6 +167,8 @@ export default defineConfig({
       'unicorn/no-array-for-each': 'error',
       'unicorn/prefer-array-some': 'error',
       'unicorn/prefer-spread': 'error',
+      // Pass a list of arguments with spread, not `.apply()`.
+      'prefer-spread': 'error',
       'unicorn/prefer-string-replace-all': 'error',
       'import/no-cycle': 'error',
       'import/no-duplicates': 'error',
@@ -318,6 +385,10 @@ export default defineConfig({
       'import/unambiguous': 'error',
       'import/no-commonjs': 'error',
       'import/no-named-default': 'error',
+      // A namespace import hides which names a module takes from another. The modules of
+      // `@effect/platform-node` are the exception: each is named for the service it provides
+      // (`NodeFileSystem.layer`), which is how Effect's own code and documentation spell them.
+      'import/no-namespace': ['error', { ignore: ['@effect/platform-node/*'] }],
       'import/no-unassigned-import': 'error',
       'import/no-named-as-default': 'error',
       'import/no-anonymous-default-export': 'error',
@@ -327,6 +398,216 @@ export default defineConfig({
       'import/no-empty-named-blocks': 'error',
       'no-shadow-restricted-names': 'error',
       'no-delete-var': 'error',
+      // --- Second hardening pass --------------------------------------------
+      // Every rule below was measured against `src` before being turned on: it either
+      // held already, or the handful of sites it found were rewritten in the same change.
+
+      // Module graph and dependencies. `custom/no-undeclared-dependency` stands in for
+      // `import/no-extraneous-dependencies`, which oxlint does not implement: a bare
+      // specifier in shipped code must be a `dependency` or `peerDependency` of
+      // package.json, since a `devDependency` reaching `src` breaks the published package.
+      // Purpose: make shipped code import only what a consumer has installed.
+      // NG:      import { describe } from 'vite-plus/test'   // a devDependency, missing at the consumer
+      // NG:      import fs from 'fs'                         // a Node built-in without `node:`
+      // OK:      import { Effect } from 'effect'             // a dependency in package.json
+      // OK:      import fs from 'node:fs'
+      'custom/no-undeclared-dependency': 'error',
+      'import/named': 'error',
+      'import/newline-after-import': 'error',
+      'import/no-amd': 'error',
+      'import/no-dynamic-require': 'error',
+      'import/no-webpack-loader-syntax': 'error',
+      // A type import and a value import of one module stay two statements
+      // (`import/consistent-type-specifier-style`); anything else is one.
+      'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
+      // A ratchet, not a target: the widest module today imports 13 others, and a module
+      // that needs more is doing the work of two.
+      'import/max-dependencies': ['error', { max: 13 }],
+      // The process is configured by a config file and flags, never by the environment,
+      // and only the CLI entry decides when it ends.
+      'node/no-process-env': 'error',
+      'unicorn/no-process-exit': 'error',
+      // An Effect program reads files through the FileSystem service; a `*Sync` call
+      // blocks the event loop under `concurrency: 'unbounded'`.
+      'node/no-sync': 'error',
+      // A promise is built by `Effect.tryPromise` around an API that returns one, not by hand.
+      'promise/avoid-new': 'error',
+      'no-promise-executor-return': 'error',
+
+      // Naming. A vague name is banned outright, and a one-letter name is kept to the
+      // conventional ones: `k` / `v` for an entry, `s` / `p` / `n` / `m` / `i` for the
+      // string, path, name, match and index of a one-line callback, `a` / `b` for a
+      // comparator, `z` for zod, and single capitals for type parameters.
+      // Purpose: keep one casing for bindings: no snake_case and no stray underscores.
+      // NG:      const schema_name = toName(ref)
+      // NG:      function load(path_: string) { ... }
+      // OK:      const schemaName = toName(ref)
+      // OK:      const UserSchema = z.object({})   // PascalCase for a schema or a class
+      // OK:      const MAX_DEPTH = 10              // UPPER_SNAKE_CASE for a module constant
+      'custom/identifier-case': 'error',
+      'id-length': [
+        'error',
+        {
+          min: 2,
+          properties: 'never',
+          exceptions: [
+            '_',
+            'k',
+            'v',
+            's',
+            'p',
+            'n',
+            'm',
+            'i',
+            'a',
+            'b',
+            'z',
+            'T',
+            'K',
+            'A',
+            'E',
+            'M',
+          ],
+        },
+      ],
+      'id-denylist': [
+        'error',
+        'data',
+        'tmp',
+        'temp',
+        'foo',
+        'bar',
+        'cb',
+        'err',
+        'e',
+        'res',
+        'req',
+        'obj',
+        'val',
+        'arr',
+        'str',
+        'fn',
+        'ret',
+        'idx',
+        'cnt',
+        'num',
+        'buf',
+        'ctx',
+        'elem',
+        'el',
+        'cur',
+        'x',
+        'y',
+      ],
+      'func-name-matching': 'error',
+
+      // Size ratchets. The limits are the tightest that hold today, so the deepest
+      // nesting in the codebase is as deep as it gets.
+      'max-depth': ['error', 4],
+      'max-nested-callbacks': ['error', 4],
+      'max-classes-per-file': ['error', 2],
+
+      // Conditions. A condition is a boolean, a string or a number that is there, or an
+      // explicit question: an `any`, an object the types call always present and a union of
+      // a schema with a boolean (`items`, `additionalProperties`) are asked with `isPresent`
+      // or compared, so `0`, `false` and `null` are never dropped by accident. An optional
+      // string stays a condition: `if (description)` means "written and not empty" in some
+      // 200 places, and that is what it should mean.
+      // A number is never a condition (`allowNumber: false`): `if (minimum)` loses `0`.
+      'typescript/strict-boolean-expressions': [
+        'error',
+        { allowNullableBoolean: true, allowNullableString: true, allowNumber: false },
+      ],
+      // What the types call impossible is not asked. Where the document may hold what
+      // `OpenAPI` does not describe (a key with nothing after it, a `type` that is an
+      // object), the value is read as `unknown` or asked through a guard (`isRecord`,
+      // `isPresent`), which says so; a bare `x !== null` on a type without `null` does not.
+      'typescript/no-unnecessary-condition': 'error',
+
+      // Types. The repository writes a dictionary as an index signature
+      // (`{ readonly [k: string]: X }`), which can be `readonly` where `Record` cannot say so
+      // without a wrapper.
+      'typescript/consistent-indexed-object-style': ['error', 'index-signature'],
+      'typescript/adjacent-overload-signatures': 'error',
+      'typescript/unified-signatures': 'error',
+      'typescript/ban-tslint-comment': 'error',
+      'typescript/no-unnecessary-qualifier': 'error',
+      // No enums, namespaces or parameter properties: none of them survives type stripping,
+      // and a union of literals says what an enum says.
+      'typescript/no-namespace': 'error',
+      'typescript/no-mixed-enums': 'error',
+      'typescript/prefer-enum-initializers': 'error',
+      'typescript/prefer-literal-enum-member': 'error',
+      'oxc/no-const-enum': 'error',
+      'typescript/parameter-properties': 'error',
+      'typescript/no-empty-interface': 'error',
+      // The two classes of this package are tagged errors; these keep a third honest.
+      'typescript/class-literal-property-style': 'error',
+      'typescript/prefer-return-this-type': 'error',
+      'typescript/related-getter-setter-pairs': 'error',
+      'accessor-pairs': 'error',
+      'grouped-accessor-pairs': 'error',
+      'class-methods-use-this': 'error',
+      'no-constructor-return': 'error',
+      'unicorn/no-static-only-class': 'error',
+      'unicorn/no-this-assignment': 'error',
+      'unicorn/prefer-class-fields': 'error',
+      'unicorn/custom-error-definition': 'error',
+
+      // Regex and strings.
+      'typescript/prefer-regexp-exec': 'error',
+      'unicorn/no-console-spaces': 'error',
+      'unicorn/require-number-to-fixed-digits-argument': 'error',
+
+      // Control flow.
+      'default-case': 'error',
+      'unicorn/switch-case-braces': ['error', 'avoid'],
+      'unicorn/switch-case-break-position': 'error',
+      'unicorn/prefer-ternary': 'error',
+      'unicorn/no-negation-in-equality-check': 'error',
+      'logical-assignment-operators': 'error',
+      'no-eq-null': 'error',
+      'sort-vars': 'error',
+      'vars-on-top': 'error',
+      'oxc/branches-sharing-code': 'error',
+      'oxc/bad-bitwise-operator': 'error',
+
+      // Objects, arrays and built-ins.
+      'no-proto': 'error',
+      'no-alert': 'error',
+      // `unicorn/no-array-method-this-argument` is deliberately absent: it reads the mapper
+      // of `Effect.forEach(items, f)` as the `thisArg` of an array method.
+      'unicorn/no-instanceof-array': 'error',
+      'unicorn/no-new-buffer': 'error',
+      'unicorn/no-unnecessary-array-splice-count': 'error',
+      'unicorn/no-useless-iterator-to-array': 'error',
+      'unicorn/prefer-prototype-methods': 'error',
+      'unicorn/prefer-reflect-apply': 'error',
+      'unicorn/prefer-date-now': 'error',
+      'unicorn/consistent-date-clone': 'error',
+      'unicorn/prefer-event-target': 'error',
+      'unicorn/prefer-bigint-literals': 'error',
+      'unicorn/text-encoding-identifier-case': 'error',
+      'unicorn/explicit-timer-delay': 'error',
+      'unicorn/consistent-assert': 'error',
+      'unicorn/prefer-top-level-await': 'error',
+      'unicorn/require-module-attributes': 'error',
+
+      // JSDoc: a tag that is written says something.
+      'jsdoc/check-access': 'error',
+      'jsdoc/no-blank-blocks': 'error',
+      'jsdoc/require-param-name': 'error',
+      'jsdoc/require-param-description': 'error',
+      'jsdoc/require-returns-description': 'error',
+      'jsdoc/check-property-names': 'error',
+      'jsdoc/implements-on-classes': 'error',
+      'jsdoc/no-defaults': 'error',
+      'jsdoc/require-property': 'error',
+      'jsdoc/require-property-description': 'error',
+      'jsdoc/require-property-name': 'error',
+      'jsdoc/require-throws-description': 'error',
+      'jsdoc/require-yields-description': 'error',
+
       // `unicorn/filename-case` is deliberately absent: the component modules are named
       // after the OpenAPI Components Object keys they emit (`mediaTypes.ts`, `pathItems.ts`,
       // `requestBodies.ts`, `securitySchemes.ts`), which are also the config field names.
@@ -525,6 +806,8 @@ export default defineConfig({
           'typescript/no-unsafe-call': 'off',
           'typescript/no-unsafe-member-access': 'off',
           'typescript/no-unsafe-return': 'off',
+          'typescript/strict-boolean-expressions': 'off',
+          'typescript/no-unnecessary-condition': 'off',
         },
       },
       {
@@ -544,28 +827,77 @@ export default defineConfig({
           'custom/effect-gen-return': 'off',
           'custom/function-declaration': 'off',
           'custom/predicate-is-name': 'off',
+          'custom/standalone-function': 'off',
+          // `let` declared per suite and assigned in a hook is the shape of a fixture,
+          // not an uninitialized binding waiting to bite.
           'init-declarations': 'off',
+          // Stub callbacks (`() => {}` passed to a plugin hook or a spy) are the point.
           'no-empty-function': 'off',
+          // Mock implementations return whatever is convenient; the contract they stand
+          // in for is what the assertions check.
           'typescript/strict-void-return': 'off',
+          // Assertions frequently nest a narrowing `if` inside a guard, which reads as a
+          // lonely `if` while spelling out the case under test.
           'unicorn/no-lonely-if': 'off',
           'no-restricted-imports': 'off',
           'typescript/no-explicit-any': 'off',
           'typescript/consistent-type-assertions': 'off',
           'typescript/no-unsafe-type-assertion': 'off',
+          // `strict-boolean-expressions` and `no-unnecessary-condition` stay on, as set for `src`
+          // above: a condition that is always true hides the assertion behind it.
           'typescript/no-unsafe-argument': 'off',
           'typescript/no-unsafe-assignment': 'off',
           'typescript/no-unsafe-member-access': 'off',
           'typescript/no-unsafe-call': 'off',
           'typescript/no-unsafe-return': 'off',
-          // Test files sit outside tsconfig.json, so type-aware lint sees the default lib,
-          // which predates `toSorted`; `.sort()` on fresh arrays stays allowed here.
-          'unicorn/no-array-sort': 'off',
+          // The other vitest rules this suite relies on (no-focused-tests, expect-expect, ...)
+          // sit in the correctness / suspicious categories, so enabling the plugin is enough.
+          // The suite asserts inside try/catch and conditionals throughout (~600 sites).
           'vitest/no-conditional-expect': 'off',
+          'jest/no-conditional-expect': 'off',
+          // The jest plugin does not know vitest's `describe(name, options, fn)`, and reports
+          // the options object as a callback that is not a function. `vitest/valid-describe-callback`
+          // reads the signature as it is.
+          'jest/valid-describe-callback': 'off',
+          // Fixtures feed and assert on source text that contains a literal `${...}`;
+          // there that is the value under test, not a lost backtick.
           'no-template-curly-in-string': 'off',
+          // The suite drives real files and subprocesses: it reads and writes
+          // synchronously, waits on hand-built promises and nests `describe` callbacks.
+          'node/no-sync': 'off',
+          'promise/avoid-new': 'off',
+          'no-promise-executor-return': 'off',
+          'max-nested-callbacks': 'off',
+          // A fixture names its throwaway values as briefly as it likes.
+          'id-length': 'off',
+          'id-denylist': 'off',
+          'custom/identifier-case': 'off',
+          'custom/no-undeclared-dependency': 'off',
+          'vitest/consistent-each-for': 'error',
+          'vitest/consistent-vitest-vi': 'error',
+          'vitest/consistent-test-filename': 'error',
+          'vitest/max-nested-describe': 'error',
+          'vitest/no-import-node-test': 'error',
+          'vitest/no-unneeded-async-expect-function': 'error',
+          'vitest/prefer-called-exactly-once-with': 'error',
+          'vitest/prefer-called-once': 'error',
+          'vitest/prefer-mock-promise-shorthand': 'error',
+          'vitest/prefer-mock-return-shorthand': 'error',
+          'vitest/prefer-strict-boolean-matchers': 'error',
+          'vitest/prefer-strict-equal': 'error',
+          'vitest/prefer-to-be': 'error',
+          'vitest/prefer-to-be-object': 'error',
+          'vitest/prefer-to-contain': 'error',
+          'vitest/prefer-to-have-length': 'error',
+          'vitest/prefer-comparison-matcher': 'error',
+          'vitest/prefer-expect-resolves': 'error',
+          'vitest/prefer-todo': 'error',
+          'vitest/prefer-importing-vitest-globals': 'error',
           'vitest/no-identical-title': 'error',
           'vitest/valid-expect': 'error',
           'vitest/valid-title': 'error',
           'vitest/valid-describe-callback': 'error',
+          // An `expect` outside a test case is never run and never reported.
           'vitest/no-standalone-expect': 'error',
           'vitest/no-test-return-statement': 'error',
           'vitest/no-test-prefixes': 'error',
@@ -575,6 +907,9 @@ export default defineConfig({
           'vitest/consistent-test-it': 'error',
           'vitest/no-alias-methods': 'error',
           'vitest/prefer-equality-matcher': 'error',
+          // `vitest/prefer-called-with` is deliberately absent: the vite-plugin suite
+          // asserts that a hook fired at all, and pinning arguments there would test the
+          // plugin's internal call shape rather than its contract.
           'vitest/require-to-throw-message': 'error',
           'vitest/prefer-each': 'error',
           'vitest/prefer-spy-on': 'error',

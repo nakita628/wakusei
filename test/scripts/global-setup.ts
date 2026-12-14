@@ -1,10 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 /** Regenerates every case before the runtime suite reads what the CLI wrote. */
 export default function setup() {
-  const dir = path.dirname(fileURLToPath(import.meta.url))
+  const dir = import.meta.dirname
   const result = spawnSync(process.execPath, [path.join(dir, 'generate.mjs')], {
     stdio: 'inherit',
   })

@@ -2,14 +2,14 @@
 // the generated chains (route, coerced input, output) with the handler bodies from
 // overlays/handlers merged in, so each request checks generation, merge and validation at once.
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 
 import { OpenAPIHandler } from '@orpc/openapi/fetch'
 import type { AnyRouter } from '@orpc/server'
 import { QueryClient } from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-const generated = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '__generated__')
+const generated = path.resolve(import.meta.dirname, '..', '__generated__')
 
 /** A request against one case's router, answered with its status and parsed body. */
 async function makeRequest(name: string) {
@@ -129,7 +129,14 @@ describe('zod-template client', () => {
       title: 'hi',
       status: 'draft',
     })
-    await expect(client.getPosts({ limit: 0 })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    const rejected = await client.getPosts({ limit: 0 }).catch((error: unknown) => error)
+    // The error as oRPC serializes it: what the client was sent.
+    expect(rejected.toJSON()).toStrictEqual({
+      defined: false,
+      code: 'BAD_REQUEST',
+      message: 'Input validation failed',
+      data: { issues: [{ message: 'Too small: expected number to be >=1', path: ['limit'] }] },
+    })
   })
 
   it('fetches and mutates through the TanStack Query utils of the generated client', async () => {

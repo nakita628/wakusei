@@ -5,15 +5,17 @@
   "type": "module",
   "scripts": {
     "deps": "rm -rf node_modules pnpm-lock.yaml && pnpm install",
-    "check": "vp fmt --check && vp run -r check && pnpm lint",
-    "fix": "vp fmt && vp run -r check --fix && markdownlint-cli2 --fix && textlint --fix --ignore-path .gitignore '**/*.md'",
-    "lint": "markdownlint-cli2 && textlint --ignore-path .gitignore '**/*.md' && cspell --no-progress --dot '**' && secretlint '**/*' && node scripts/typespec.ts && node scripts/actionlint.ts -color && node scripts/zizmor.ts .github/workflows",
+    "check": "vp fmt --check && vp run --recursive check && pnpm lint",
+    "fix": "vp fmt && vp run --recursive check --fix && markdownlint-cli2 --fix && textlint --fix --ignore-path .gitignore '**/*.md'",
+    "knip": "knip --treat-config-hints-as-errors",
+    "lint": "pnpm knip && markdownlint-cli2 && textlint --ignore-path .gitignore '**/*.md' && cspell --no-progress --dot '**' && secretlint '**/*' && node scripts/typespec.ts && node scripts/actionlint.ts -color && node scripts/zizmor.ts .github/workflows",
     "test": "vp run --filter ./packages/wakusei --filter ./test test",
     "coverage": "vp run --filter ./packages/wakusei coverage"
   },
   "devDependencies": {
     "@textlint-rule/textlint-rule-no-unmatched-pair": "2.0.4",
     "cspell": "10.7.0",
+    "knip": "6.55.0",
     "markdownlint-cli2": "0.24.2",
     "secretlint": "14.1.0",
     "semver": "7.8.6",

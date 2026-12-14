@@ -214,7 +214,9 @@ function importText(code: string, decl: ImportDeclaration) {
 /** The generated imports, then every existing import the generator does not own. */
 function mergeImports(existing: Source, generated: Source, managed: ReadonlySet<string>) {
   const generatedImports = importsOf(generated)
-  const generatedSpecifiers = new Set(generatedImports.map((d) => d.source.value))
+  const generatedSpecifiers = new Set(
+    generatedImports.map((declaration) => declaration.source.value),
+  )
   const isOwned = (specifier: string) =>
     managed.has(specifier) ||
     generatedSpecifiers.has(specifier) ||
@@ -393,7 +395,7 @@ function isSameCustomization(a: Customization, b: Customization) {
     a.useNodes.every(
       (node, index) =>
         node.text === b.useNodes[index]?.text &&
-        node.beforeMethod === b.useNodes[index]?.beforeMethod,
+        node.beforeMethod === b.useNodes[index].beforeMethod,
     )
   )
 }

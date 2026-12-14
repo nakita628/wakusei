@@ -5,9 +5,8 @@ import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const testRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const testRoot = path.resolve(import.meta.dirname, '..')
 // Resolve tsc as a file and run it with node instead of the .bin shim: shims can be missing
 // when a stale node_modules cache is restored in CI.
 const tsc = path.join(
@@ -31,7 +30,7 @@ const typecheckCase = (name) =>
       resolve({ name, ok: false, output: error.message })
     })
     child.on('close', (status) => {
-      console.log(`typecheck: ${name} ${status === 0 ? 'ok' : 'FAILED'}`)
+      process.stdout.write(`typecheck: ${name} ${status === 0 ? 'ok' : 'FAILED'}\n`)
       resolve({ name, ok: status === 0, output: Buffer.concat(chunks).toString() })
     })
   })
@@ -55,10 +54,10 @@ await Promise.all(
 
 const failed = results.filter((result) => !result.ok)
 for (const result of failed) {
-  console.error(`--- ${result.name} ---\n${result.output}`)
+  process.stderr.write(`--- ${result.name} ---\n${result.output}\n`)
 }
 if (failed.length > 0) {
-  console.error(`typecheck failed: ${failed.map((result) => result.name).join(', ')}`)
+  process.stderr.write(`typecheck failed: ${failed.map((result) => result.name).join(', ')}\n`)
   process.exit(1)
 }
-console.log(`typecheck passed for ${cases.length} cases`)
+process.stdout.write(`typecheck passed for ${cases.length} cases\n`)

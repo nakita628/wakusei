@@ -32,6 +32,8 @@ describe('parseOpenAPI', () => {
   it('turns an unreadable document into OpenAPIError', async () => {
     const error = await Effect.runPromise(Effect.flip(parseOpenAPI('/nonexistent/openapi.yaml')))
     expect(error).toBeInstanceOf(OpenAPIError)
-    expect(error.message.startsWith('Error opening file ')).toBe(true)
+    expect(error.message).toBe(
+      "Error opening file /nonexistent/openapi.yaml: ENOENT: no such file or directory, open '/nonexistent/openapi.yaml'",
+    )
   })
 })

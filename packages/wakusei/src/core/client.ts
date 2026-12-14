@@ -43,7 +43,7 @@ function makeOrigin(baseUrl: BaseUrl) {
  * the TanStack Query utils of that client are exported next to it as `orpc`, the name the
  * oRPC guide gives them.
  */
-export function makeClientParts(client: ClientConfig, contractSpecifier: string): ClientParts {
+function makeClientParts(client: ClientConfig, contractSpecifier: string): ClientParts {
   const origin = makeOrigin(client.baseUrl)
   const tanstackQuery = client['tanstack-query'] === true
   return {

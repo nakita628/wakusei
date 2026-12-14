@@ -78,7 +78,7 @@ function makeParameterOptions(parameter: Parameter) {
 /** Later fields whose key already appeared are dropped: a parameter wins over a body property. */
 function dedupeFields(fields: readonly { readonly key: string; readonly code: string }[]) {
   return fields
-    .filter((field, index) => fields.findIndex((f) => f.key === field.key) === index)
+    .filter((field, index) => fields.findIndex((other) => other.key === field.key) === index)
     .map((field) => field.code)
 }
 

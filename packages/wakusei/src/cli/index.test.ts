@@ -147,7 +147,43 @@ export const contract = {
     const result = await runCli([])
 
     expect(result.ok).toBe(false)
-    expect(result.stdout.startsWith('DESCRIPTION\n')).toBe(true)
+    expect(result.stdout).toBe(`DESCRIPTION
+  OpenAPI/TypeSpec to oRPC code generator
+
+USAGE
+  wakusei [flags] [<input>]
+
+ARGUMENTS
+  input input.{yaml,yml,json,tsp} OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document to generate from (optional)
+
+FLAGS
+  --output, -o output    Contract mode: a .ts file for a single module, or a directory (without -o: server mode into .)
+  --schema lib           Validation library for <input> (default: zod) (choices: zod, valibot, arktype)
+  --config, -c file      Config file to run (default: ./wakusei.config.ts)
+  --watch, -w            Rerun the config on every change to its input documents or itself
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+EXAMPLES
+  # Generate server handlers and components under ./src
+  wakusei openapi.yaml
+
+  # Generate a single @orpc/contract module
+  wakusei openapi.yaml -o src/contract.ts
+
+  # Run ./wakusei.config.ts
+  wakusei
+
+  # Run a config file from another location
+  wakusei --config config/api.config.ts
+
+  # Rerun on every change to the input documents or the config
+  wakusei --watch`)
     expect(result.stderr.trim()).toBe(
       `ERROR\n  Config not found: ${path.join(dir, 'wakusei.config.ts')}\nCreate wakusei.config.ts in the current directory, or pass <input>. See https://github.com/nakita628/wakusei#full-config-reference for an example.`,
     )
@@ -177,14 +213,14 @@ export const contract = {
   )
 
   it('rejects an <input> that is not an OpenAPI or TypeSpec document', async () => {
-    useTmpDir({ 'spec.txt': SPEC })
+    const dir = useTmpDir({ 'spec.txt': SPEC })
 
     const result = await runCli(['spec.txt'])
 
     expect(result.ok).toBe(false)
-    expect(
-      result.stderr.includes('an OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document'),
-    ).toBe(true)
+    expect(result.stderr).toBe(
+      `\nERROR\n  Invalid value for argument <input>: "${path.join(dir, 'spec.txt')}". Expected: Schema validation failed: an OpenAPI (.yaml, .yml, .json) or TypeSpec (.tsp) document`,
+    )
   })
 
   it('rejects a --config file that does not exist', async () => {
@@ -231,15 +267,18 @@ export const contract = {
   })
 
   it('reports a generation failure', async () => {
-    useTmpDir({
+    const dir = useTmpDir({
       'wakusei.config.ts':
         "export default { input: 'missing.yaml', mode: 'server', output: '.' }\n",
     })
+    const missing = path.join(dir, 'missing.yaml')
 
     const result = await runCli([])
 
     expect(result.ok).toBe(false)
-    expect(result.stderr.trim().startsWith('ERROR\n  Error opening file ')).toBe(true)
+    expect(result.stderr.trim()).toBe(
+      `ERROR\n  Error opening file ${missing}: ENOENT: no such file or directory, open '${missing}'`,
+    )
   })
 
   it('lists its flags in --help', async () => {
