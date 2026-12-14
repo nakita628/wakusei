@@ -971,6 +971,23 @@ export const client: Client = createORPCClient(new OpenAPILink(contract, { url: 
   })
 })
 
+describe('readonly', () => {
+  it('ends the contract with `as const`, in its module and in a single file', async () => {
+    await generate({ mode: 'contract', readonly: true })
+    expect(read('src/contract.ts').endsWith('} as const\n')).toBe(true)
+    await generate({ mode: 'contract', readonly: true, output: 'api.ts' })
+    expect(read('api.ts').endsWith('} as const\n')).toBe(true)
+  })
+
+  it('leaves the contract as it is without readonly, and the server procedures with it', async () => {
+    await generate({ mode: 'contract' })
+    expect(read('src/contract.ts').endsWith('}\n')).toBe(true)
+    expect(read('src/contract.ts')).not.toContain('as const')
+    await generate({ mode: 'server', readonly: true, output: 'server' })
+    expect(read('server/src/handlers/posts.ts')).not.toContain('as const')
+  })
+})
+
 describe('single-file output', () => {
   it('writes the schemas and the contract into the .ts file', async () => {
     await generate({ mode: 'contract', output: 'src/api.ts' })

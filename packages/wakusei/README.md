@@ -299,7 +299,7 @@ export default defineConfig({
     // import: '@packages/contract', // the contract's package, from another package
   },
 
-  // as const on generated component objects (default false)
+  // as const on generated component objects and the contract router (default false)
   readonly: false,
 
   // Prefix prepended to every generated route path

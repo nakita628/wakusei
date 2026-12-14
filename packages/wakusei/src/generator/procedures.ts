@@ -14,6 +14,8 @@ type ProcedureContext = {
   readonly identifiers: ReadonlyMap<string, string>
   /** Prepended to every route path (`/api/v1`). */
   readonly prefix: string | undefined
+  /** `as const` on the contract router. */
+  readonly readonly?: boolean | undefined
 }
 
 const STUB_HANDLER = '.handler(async({input})=>{})'
@@ -134,13 +136,13 @@ export function makeServerProcedures(
     .join('\n\n')
 }
 
-/** One `@orpc/contract` router over every operation. */
+/** One `@orpc/contract` router over every operation, `as const` when `context.readonly` is on. */
 export function makeContract(operations: readonly OperationInfo[], context: ProcedureContext) {
   if (operations.length === 0) return ''
   const entries = operations.map(
     (operation) => `${operation.name}:oc${makeChain(operation, context)}`,
   )
-  return `export const contract={${entries.join(',')}}`
+  return `export const contract={${entries.join(',')}}${context.readonly === true ? ' as const' : ''}`
 }
 
 /** Handler stubs implementing the contract's procedures. */

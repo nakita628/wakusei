@@ -29,6 +29,7 @@ function makeContext(openapi: OpenAPI, config: WakuseiConfig) {
     schemas,
     identifiers: makeSchemaIdentifiers(schemas ?? {}),
     prefix: config.prefix,
+    readonly: config.readonly,
   }
 }
 

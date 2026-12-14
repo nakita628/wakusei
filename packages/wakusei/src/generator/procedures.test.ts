@@ -268,6 +268,17 @@ describe('makeContract', () => {
   it('is empty without operations', () => {
     expect(makeContract([], context)).toBe('')
   })
+
+  it('ends the router with `as const` when readonly is on, and not otherwise', () => {
+    const [operation] = operations
+    const off = makeContract(operation ? [operation] : [], context)
+    expect(off.endsWith('}')).toBe(true)
+    expect(makeContract(operation ? [operation] : [], { ...context, readonly: false })).toBe(off)
+    expect(makeContract(operation ? [operation] : [], { ...context, readonly: true })).toBe(
+      `${off} as const`,
+    )
+    expect(makeContract([], { ...context, readonly: true })).toBe('')
+  })
 })
 
 describe('makeContractImplementations', () => {
