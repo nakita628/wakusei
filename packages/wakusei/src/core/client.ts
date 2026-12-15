@@ -104,6 +104,6 @@ export function writeClient(
     const existing = yield* readFile(file)
     const code = existing === null ? makeClientFile(parts) : mergeClientFile(existing, parts)
     // A client that needs nothing is not written again: it may be one that does not parse.
-    return yield* code === existing ? Effect.void : emit(code, dir, file)
+    return yield* code === existing ? Effect.void : emit(code, file)
   })
 }

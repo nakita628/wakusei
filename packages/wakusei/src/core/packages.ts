@@ -29,7 +29,7 @@ export function packageRootOf(dir: string) {
       (candidate) => exists(path.join(candidate, 'package.json')),
       { concurrency: 'unbounded' },
     )
-    return candidates.find((_, index) => found[index])
+    return candidates.find((_, index) => found[index] === true)
   })
 }
 

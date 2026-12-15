@@ -8,7 +8,7 @@ export type ImportEntry = {
 
 function renderImport(from: string, entries: readonly ImportEntry[]) {
   const namespace = entries.find((entry) => entry.style === 'namespace')
-  if (namespace) return `import*as ${namespace.name} from'${from}'`
+  if (namespace !== undefined) return `import*as ${namespace.name} from'${from}'`
   if (entries.every((entry) => entry.style === 'type')) {
     return `import type{${entries.map((entry) => entry.name).join(',')}}from'${from}'`
   }

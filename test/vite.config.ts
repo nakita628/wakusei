@@ -20,6 +20,9 @@ export default defineConfig({
       // tsc checks them.
       'overlays/**',
       'cases/*/overlay/**',
+      // Generator output committed as the golden copy: the generator's words, formatted by
+      // the generator, not this workspace's code.
+      'cases/*/expected/**',
     ],
     // Setting `plugins` replaces oxlint's default list — restate the defaults, then add
     // import, promise, node, jsdoc and vitest (every source here is test code or its harness),
@@ -452,6 +455,6 @@ export default defineConfig({
   // Style (printWidth / quotes / semicolons / import sorting) is inherited from the root
   // vite.config.ts; only the paths this workspace skips are declared here.
   fmt: {
-    ignorePatterns: ['**/node_modules/**', '__generated__/**'],
+    ignorePatterns: ['**/node_modules/**', '__generated__/**', 'cases/*/expected/**'],
   },
 })

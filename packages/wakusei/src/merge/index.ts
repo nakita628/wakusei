@@ -8,7 +8,7 @@ import type {
   Program,
 } from 'oxc-parser'
 
-import { descendantsWhere, parseSource, textOf, walk } from '../syntax/index.js'
+import { descendantsWhere, parseSource, textOf, walk } from '../helper/syntax.js'
 
 /**
  * The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded.
@@ -153,12 +153,11 @@ function extractCustomization(source: Source, procedure: Procedure): Customizati
       text: `.use(${entry.call.arguments.map((arg) => textOf(code, arg)).join(', ')})`,
       beforeMethod: entry.next,
     }))
-  const postHandler = handlerCall
-    ? code.slice(handlerCall.end, procedure.statement.end).trimEnd()
-    : ''
+  const postHandler =
+    handlerCall === undefined ? '' : code.slice(handlerCall.end, procedure.statement.end).trimEnd()
   const body = handlerBodyOf(handlerCall)
   return {
-    handlerBody: body ? textOf(code, body) : '{}',
+    handlerBody: body === undefined ? '{}' : textOf(code, body),
     useNodes,
     postHandler,
   }
@@ -177,7 +176,9 @@ function mergeChain(source: Source, procedure: Procedure, custom: Customization)
     const before =
       findCall(procedure, useNode.beforeMethod) ??
       (ROUTE_METHODS.has(useNode.beforeMethod)
-        ? procedure.calls.find((entry) => ROUTE_METHODS.has(entry.method ?? ''))?.call
+        ? procedure.calls.find(
+            (entry) => entry.method !== undefined && ROUTE_METHODS.has(entry.method),
+          )?.call
         : undefined)
     const callee = before?.callee
     if (callee?.type !== 'MemberExpression' || callee.computed) return []
@@ -189,9 +190,9 @@ function mergeChain(source: Source, procedure: Procedure, custom: Customization)
     : handlerBodyOf(findCall(procedure, 'handler'))
   const replacements = [
     ...useInsertions,
-    ...(body
-      ? [{ start: body.start - start, end: body.end - start, insert: custom.handlerBody }]
-      : []),
+    ...(body === undefined
+      ? []
+      : [{ start: body.start - start, end: body.end - start, insert: custom.handlerBody }]),
   ].toSorted((a, b) => b.start - a.start)
   const merged = replacements.reduce(
     (text, rep) => `${text.slice(0, rep.start)}${rep.insert}${text.slice(rep.end)}`,
@@ -254,10 +255,10 @@ export function mergeProcedureFile(
   if (customizations.size === 0) return generated
   const generatedFile = parse(generated)
   const sections = procedures(generatedFile).flatMap((procedure) => {
-    if (!findCall(procedure, 'handler')) return []
+    if (findCall(procedure, 'handler') === undefined) return []
     const custom = customizations.get(procedure.name)
     return [
-      custom && hasUserCode(custom)
+      custom !== undefined && hasUserCode(custom)
         ? mergeChain(generatedFile, procedure, custom)
         : textOf(generated, procedure.statement),
     ]
@@ -351,7 +352,7 @@ export function mergeProcedureBodies(
     if (
       custom === undefined ||
       !hasUserCode(custom) ||
-      !findCall(procedure, 'handler') ||
+      findCall(procedure, 'handler') === undefined ||
       hasUserCode(extractCustomization(file, procedure))
     ) {
       return []
@@ -433,7 +434,7 @@ export function isCarriedWhole(existingCode: string, codes: readonly string[]) {
     if (statement.type === 'ImportDeclaration') return true
     if (generated.has(statementKey(existingFile, statement))) return true
     const procedure = procedureOf(statement)
-    if (procedure === undefined || !findCall(procedure, 'handler')) return false
+    if (procedure === undefined || findCall(procedure, 'handler') === undefined) return false
     const custom = extractCustomization(existingFile, procedure)
     if (!hasUserCode(custom)) return true
     const carried = held.get(procedure.name)

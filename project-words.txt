@@ -9,6 +9,7 @@ bsdtar
 checksummed
 codegen
 GOARCH
+hekireki
 Jsonified
 Metavar
 msgpackr

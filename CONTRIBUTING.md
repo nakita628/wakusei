@@ -30,7 +30,7 @@ pnpm test             # unit tests, then the test/ suite over the built CLI
 
 Before opening a PR, `pnpm check` and `pnpm test` must both pass; CI runs the same commands.
 
-- **Generated output changed?** Read the changed test expectations and decide whether the new output is right before updating them. Then regenerate the examples, `vp run --filter './examples/*' generate`, and commit the diff: CI fails when regenerating changes them. `pnpm --filter ./test typecheck` type-checks every case under `test/cases`.
+- **Generated output changed?** `test/runtime/golden.test.ts` holds what the CLI writes for every case under `test/cases` to the committed `test/cases/<name>/expected/`, byte for byte, and fails with a diff of the generated source. Read the diff and decide whether the new output is right; then `pnpm -F @wakusei/test update-expected` regenerates and copies the output over `expected/`, and the commit carries the change. Never edit `expected/` by hand. Then regenerate the examples, `vp run --filter './examples/*' generate`, and commit the diff: CI fails when regenerating changes them. `pnpm --filter ./test typecheck` type-checks every case under `test/cases`.
 - **A behavior change ships with a test** that fails before it and passes after.
 - **A change to the config, the CLI, the Vite plugin or the generated output updates the README** (`packages/wakusei/README.md`; the root `README.md` is a symlink to it) in the same change.
 

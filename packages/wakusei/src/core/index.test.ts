@@ -2,12 +2,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { parseConfig } from '../config/index.js'
 import { OpenAPIError } from '../openapi/index.js'
-import { runGenerator, runGeneratorError } from '../testing/index.js'
 import { ClientImportError } from './client.js'
 import { orpc } from './index.js'
 import { PackageError } from './packages.js'
@@ -220,7 +220,7 @@ async function generate(config: { readonly [k: string]: unknown }) {
   const parsed = await Effect.runPromise(
     parseConfig({ input: 'openapi.yaml', mode: 'server', output: '.', ...config }),
   )
-  await runGenerator(orpc(parsed))
+  await Effect.runPromise(Effect.provide(orpc(parsed), NodeFileSystem.layer))
 }
 
 function read(file: string) {
@@ -874,7 +874,9 @@ export const getUserProfilesId = os
       const parsed = await Effect.runPromise(
         parseConfig({ input: 'kebab.yaml', mode: 'server', output: '.' }),
       )
-      const error = await runGeneratorError(orpc(parsed))
+      const error = await Effect.runPromise(
+        Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+      )
       expect(error._tag).toBe('FormatError')
       expect(read('src/handlers/userProfiles.ts')).toBe('export const = ;\n')
       expect(read('src/handlers/user_profiles.ts')).toBe(FIND)
@@ -2111,7 +2113,9 @@ describe('failures', () => {
     const config = await Effect.runPromise(
       parseConfig({ input: 'missing.yaml', mode: 'server', output: '.' }),
     )
-    const error = await runGeneratorError(orpc(config))
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(config), NodeFileSystem.layer)),
+    )
     expect(error).toBeInstanceOf(OpenAPIError)
   })
 
@@ -2126,7 +2130,9 @@ describe('failures', () => {
         components: { schemas: { output: 'packages/schemas/index.ts' } },
       }),
     )
-    const error = await runGeneratorError(orpc(config))
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(config), NodeFileSystem.layer)),
+    )
     expect(error).toStrictEqual(
       new PackageError({
         message: `${path.resolve('src/handlers')} imports the schemas from another package: set components.schemas.package to the name of the package ${path.resolve('packages/schemas/index.ts')} is written into.`,
@@ -2155,7 +2161,9 @@ describe('failures', () => {
         client: { output: 'web/src/client.ts' },
       }),
     )
-    const error = await runGeneratorError(orpc(config))
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(config), NodeFileSystem.layer)),
+    )
     expect(error).toStrictEqual(
       new ClientImportError({
         message: `${path.resolve('web/src/client.ts')} imports the contract from another package: set client.import to the name of the package ${path.resolve('src/contract.ts')} is written into.`,

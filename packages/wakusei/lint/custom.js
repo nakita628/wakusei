@@ -1,7 +1,8 @@
 // Repo-specific convention plugin (an oxlint JS plugin using the alpha ESLint-compatible API).
 // It reads the meaning of an initializer from the AST, which a glob cannot express. The rules
-// are the structural half of nakita628/hono-takibi's plugin, kept to the ones this package can
-// actually hold:
+// are those of nakita628/hono-takibi's plugin (the structural half of nakita628/hekireki's),
+// kept to the ones this package can actually hold, and three of its own (`no-single-use-type`,
+// `no-import-alias`, `utils-self-contained`):
 //   custom/effect-gen-return   every `Effect.gen` is written as
 //                              `function name(...) { return Effect.gen(function* () { ... }) }`
 //                              (a trailing `.pipe(...)` is allowed for scoping / recovery)
@@ -12,23 +13,27 @@
 //   custom/function-declaration a module-level function is a `function` declaration, not an
 //                              anonymous function bound to a const (an annotated const keeps its
 //                              contextual type and is allowed)
+//   custom/no-single-use-wrapper a private module-level function that returns one short
+//                              expression and is named in one place is written where it is used. A comment
+//                              above it, a type guard and an Effect program each keep it
+//   custom/no-single-use-type  a private type alias of one short line that is named in one place is
+//                              written where it is used; a comment above it keeps it
+//   custom/no-import-alias     a module-level constant does not rename an import
+//                              (`const layer = NodeFileSystem.layer`): the import is named
+//                              where it is used
+//   custom/no-empty-string-fallback `value ?? ''` never appears: a missing value stays missing, and is
+//                              asked for where it is read (nakita628/hakodate-developer-conference-2026's)
 //   custom/predicate-is-name   a pure boolean predicate reads as a question: `is*`,
 //                              `has*` or `can*`
 //   custom/no-effect-run       `Effect.runPromise` and friends appear only where the program
 //                              meets a world that is not an Effect — the Vite plugin's hooks and
-//                              the test helpers. Everywhere else an Effect is a value that is
+//                              the tests. Everywhere else an Effect is a value that is
 //                              returned, so it stays composable and its requirements stay visible
 //   custom/effect-promise-import `Effect.promise` only wraps a dynamic `import()`. Anywhere else
 //                              it turns a rejection into a defect, which walks past `catch`,
 //                              `orElse` and `mapError` alike; `Effect.tryPromise` is the one that
 //                              puts the failure in the error channel
 //   custom/type-pascal-case    a `type` alias is PascalCase
-//   custom/no-effect-context   `Context` of effect is imported only in `src/context`, the one
-//                              place a service is declared. Anywhere else a function takes what
-//                              it needs as an argument, or reads a service of that layer
-//   custom/standalone-function a function of `src/utils` stands alone: the module imports
-//                              nothing, declares nothing but exported functions, and none of
-//                              them calls another. What needs more than itself is a `helper`
 //   custom/identifier-case     a variable, a parameter and a function are camelCase, PascalCase
 //                              or UPPER_SNAKE_CASE: no snake_case and no stray underscores
 //   custom/no-undeclared-dependency a bare specifier in `src` names a `dependency` or a
@@ -42,9 +47,14 @@
 //                              `expect(code.includes('x')).toBe(true)` is `toContain` spelled as
 //                              a boolean; `jest/no-restricted-matchers` sees neither
 //   custom/no-dangling-doc-reference a comment that names a Markdown file (`README.md`,
-//                              `examples/README.md`) names one that exists, beside the
+//                              `packages/wakusei/README.md`) names one that exists, beside the
 //                              file or in a directory above it up to the repository root. A
 //                              reason that points at a document nobody can open is no reason
+//   custom/utils-self-contained a module of `src/utils` holds functions that stand alone: it
+//                              imports nothing, it declares nothing at its top level but
+//                              exported functions (no constant, no private function), and no
+//                              function of it reads another. A function that needs a constant
+//                              or another function belongs in `src/helper`
 //
 // Tests are exempt from the structural rules: a test arranges and asserts imperatively when that
 // is the clearest way to spell the fixture out. `no-partial-assertion` is the one rule that
@@ -77,6 +87,9 @@ const EFFECT_RUNNERS = new Set([
   'runFork',
   'runCallback',
 ])
+// The lines a returned expression may span and still be a step to write where it is used.
+// A longer one is a function of its own, even when it is one `return`.
+const WRAPPER_MAX_LINES = 3
 const FUNCTION_TYPES = new Set([
   'FunctionDeclaration',
   'FunctionExpression',
@@ -120,7 +133,7 @@ function isTestPath(filename) {
   return TEST_FILE.test(filename)
 }
 
-// A Markdown file named in prose: `README.md`, `../../README.md`, `examples/README.md`.
+// A Markdown file named in prose: `README.md`, `../../README.md`, `packages/wakusei/README.md`.
 // URLs are taken out first: the page a link names is not a file of this repository.
 const URL_IN_TEXT = /\bhttps?:\/\/\S+/gu
 const MARKDOWN_REFERENCE = /(?<![\w./-])((?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md)(?![\w-])/gu
@@ -179,10 +192,6 @@ function packageOf(specifier) {
   return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
 }
 
-function isBareSpecifier(specifier) {
-  return !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:')
-}
-
 /** Every identifier a binding pattern declares. */
 function bindingsOf(pattern) {
   if (!pattern) return []
@@ -220,14 +229,6 @@ function outermostPipe(node) {
   return node
 }
 
-function isExpectCall(node) {
-  return (
-    node.type === 'CallExpression' &&
-    node.callee.type === 'Identifier' &&
-    node.callee.name === 'expect'
-  )
-}
-
 /** The partial question an `expect(...)` argument asks, if it asks one: `includes`, `some`, ... */
 function partialQuestionOf(node) {
   if (!node) return null
@@ -245,18 +246,6 @@ function partialQuestionOf(node) {
     return node.callee.property.name
   }
   return null
-}
-
-function declarationOf(statement) {
-  return statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
-}
-
-function isAnonymousFunctionInit(init) {
-  return (
-    init !== null &&
-    init !== undefined &&
-    (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression')
-  )
 }
 
 // A function whose every `return` yields a boolean literal or a comparison — the shape a
@@ -286,9 +275,115 @@ function isBooleanExpression(node) {
   return false
 }
 
-export default {
+// The call a `.pipe(...)` chain starts from: `Effect.gen(...).pipe(a).pipe(b)` is `Effect.gen(...)`.
+function pipeSource(node) {
+  return node.type === 'CallExpression' &&
+    node.callee.type === 'MemberExpression' &&
+    !node.callee.computed &&
+    node.callee.property.name === 'pipe'
+    ? pipeSource(node.callee.object)
+    : node
+}
+
+// Whether an identifier names a binding, not a member or a key that happens to be spelled alike.
+function isBindingReference(node) {
+  const { parent } = node
+  if (parent.type === 'FunctionDeclaration' && parent.id === node) return false
+  if (parent.type === 'MemberExpression' && parent.property === node && !parent.computed) {
+    return false
+  }
+  return !(parent.type === 'Property' && parent.key === node && !parent.shorthand)
+}
+
+const UTILS_FILE = /(^|\/)src\/utils\//u
+
+/** The function a top-level statement declares, when it is `export function name() {}`. */
+function exportedFunctionOf(statement) {
+  return statement.type === 'ExportNamedDeclaration' &&
+    statement.declaration?.type === 'FunctionDeclaration' &&
+    statement.declaration.id !== null
+    ? statement.declaration
+    : undefined
+}
+
+/**
+ * The identifiers under `node` that read a binding: the name of a property (`value.name`,
+ * `{ name: 1 }`) is no reference to a function of that name.
+ */
+function referencesIn(node) {
+  if (node === null || typeof node !== 'object') return []
+  if (Array.isArray(node)) return node.flatMap(referencesIn)
+  if (node.type === 'Identifier') return [node]
+  return Object.entries(node).flatMap(([key, child]) =>
+    key === 'parent' ||
+    (key === 'property' && node.type === 'MemberExpression' && !node.computed) ||
+    (key === 'key' && node.type === 'Property' && !node.computed && !node.shorthand)
+      ? []
+      : referencesIn(child),
+  )
+}
+
+const utilsSelfContained = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'A module of src/utils holds functions that depend on no import, no constant and no other function',
+    },
+    schema: [],
+  },
+  create(context) {
+    const filename = context.filename ?? ''
+    if (!UTILS_FILE.test(filename.replaceAll('\\', '/')) || TEST_FILE.test(filename)) return {}
+    return {
+      Program(program) {
+        const functions = program.body.flatMap((statement) => exportedFunctionOf(statement) ?? [])
+        const names = new Set(functions.map((declaration) => declaration.id.name))
+        for (const statement of program.body) {
+          if (statement.type === 'ImportDeclaration') {
+            context.report({
+              node: statement,
+              message: `utils imports nothing, a constant included: a function that needs \`${statement.source.value}\` belongs in src/helper.`,
+            })
+          } else if (exportedFunctionOf(statement) === undefined) {
+            context.report({
+              node: statement,
+              message:
+                'utils declares exported functions only: a constant or a private function is a dependency, so what needs it belongs in src/helper.',
+            })
+          }
+        }
+        for (const declaration of functions) {
+          const caller = declaration.id.name
+          for (const reference of referencesIn([declaration.params, declaration.body])) {
+            if (reference.name !== caller && names.has(reference.name)) {
+              context.report({
+                node: reference,
+                message: `\`${caller}\` reads \`${reference.name}\`: a function of utils depends on no other function. Move \`${caller}\` to src/helper.`,
+              })
+            }
+          }
+        }
+      },
+    }
+  },
+}
+
+const plugin = {
   meta: { name: 'custom' },
   rules: {
+    // Purpose: keep `src/utils` to functions that stand alone, each with one job and nothing
+    //          to bring along. What needs a constant or another function is a helper.
+    // NG:      import { HTTP_METHODS } from '../constants/index.js'
+    // NG:      const WORD_BREAK = /[^A-Za-z0-9]+/gu
+    // NG:      export function toHandlerName(path: string) { return `${toKebabCase(path)}Handler` }
+    // OK:      export function toKebabCase(segment: string) { return segment.replaceAll(...) }
+    'utils-self-contained': utilsSelfContained,
+    // Purpose: keep every Effect program in one shape: the return value of a named function.
+    // NG:      const load = (path: string) => Effect.gen(function* () { ... })
+    // NG:      yield* Effect.all([Effect.gen(function* () { ... })])
+    // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
+    // OK:      function load(path: string) { return Effect.gen(function* () { ... }).pipe(Effect.scoped) }
     'effect-gen-return': {
       meta: {
         docs: {
@@ -328,6 +423,9 @@ export default {
         }
       },
     },
+    // Purpose: keep one way to write an Effect-returning function, a declaration with a name.
+    // NG:      const load = Effect.fn('load')(function* (path: string) { ... })
+    // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
     'no-effect-fn': {
       meta: { docs: { description: 'Effect.fn / Effect.fnUntraced never appear' } },
       create(context) {
@@ -340,83 +438,6 @@ export default {
                 message: `\`Effect.${name}\` hides the function behind a factory call. Write \`export function name(input) { return Effect.gen(function* () { ... }) }\` instead.`,
               })
             }
-          },
-        }
-      },
-    },
-    'no-effect-flatmap': {
-      meta: {
-        docs: {
-          description: 'Effect.flatMap/andThen never appear — write straight-line Effect.gen',
-        },
-      },
-      create(context) {
-        return {
-          MemberExpression(node) {
-            const name = effectMember(node)
-            if (name === 'flatMap' || name === 'andThen') {
-              context.report({
-                node,
-                message: `\`Effect.${name}\` buries the control flow one closure deep. Write the step as a plain \`yield*\` inside \`Effect.gen\`, with failures as early-return guards.`,
-              })
-            }
-          },
-        }
-      },
-    },
-    'function-declaration': {
-      meta: { docs: { description: 'module-level functions are function declarations' } },
-      create(context) {
-        if (isTestPath(filenameOf(context))) return {}
-        return {
-          Program(node) {
-            for (const statement of node.body) {
-              const declaration = declarationOf(statement)
-              if (declaration?.type !== 'VariableDeclaration') continue
-              for (const declarator of declaration.declarations) {
-                if (declarator.id.type !== 'Identifier' || declarator.id.typeAnnotation) continue
-                if (!isAnonymousFunctionInit(declarator.init)) continue
-                context.report({
-                  node: declarator.id,
-                  message: `Declare \`${declarator.id.name}\` as \`function ${declarator.id.name}(...) { ... }\`. A named declaration reads as what it is, hoists, and shows up by name in stack traces; an anonymous function bound to a const is only warranted when the const carries a contextual type annotation.`,
-                })
-              }
-            }
-          },
-        }
-      },
-    },
-    'no-effect-run': {
-      meta: { docs: { description: 'Effect runners appear only at a boundary' } },
-      create(context) {
-        if (isTestPath(filenameOf(context))) return {}
-        return {
-          MemberExpression(node) {
-            const name = effectMember(node)
-            if (name === null || !EFFECT_RUNNERS.has(name)) return
-            context.report({
-              node,
-              message: `\`Effect.${name}\` ends the program here. Return the Effect instead and let the caller run it — the only places that may run one are where an Effect meets something that is not one (the Vite plugin's hooks, the test helpers), and those are exempted by path.`,
-            })
-          },
-        }
-      },
-    },
-    'effect-promise-import': {
-      meta: { docs: { description: '`Effect.promise` only wraps a dynamic import' } },
-      create(context) {
-        if (isTestPath(filenameOf(context))) return {}
-        return {
-          CallExpression(node) {
-            if (effectMember(node.callee) !== 'promise') return
-            const [thunk] = node.arguments
-            const body = FUNCTION_TYPES.has(thunk?.type) ? thunk.body : null
-            if (isDynamicImport(body)) return
-            context.report({
-              node,
-              message:
-                '`Effect.promise` promises the promise cannot reject: a rejection becomes a defect, which `orElse`, `catch` and `mapError` all walk straight past. Only a dynamic `import()` of a bundled sibling is that safe. Use `Effect.tryPromise` so the failure lands in the error channel.',
-            })
           },
         }
       },
@@ -450,66 +471,171 @@ export default {
         }
       },
     },
-    // Purpose: a function of `utils` stands alone, so it can be read and tested by itself: the
-    //          module imports nothing, declares nothing but exported functions, and none of
-    //          them calls another. A function that needs a constant or another function is a
-    //          `helper`.
-    // NG:      import { parseSource } from '../syntax/index.js'
-    // NG:      const CACHE = new Map<string, string>()
-    // NG:      export function makeFileName(name: string) { return `${toKebabCase(name)}.ts` }
-    // OK:      export function capitalize(text: string) { return `${text.charAt(0).toUpperCase()}${text.slice(1)}` }
-    'standalone-function': {
-      meta: { docs: { description: 'a function of `utils` depends on nothing of the project' } },
+    // Purpose: keep control flow straight-line in `Effect.gen`, not one closure deep.
+    // NG:      return readFile(path).pipe(Effect.flatMap((text) => parse(text)))
+    // OK:      const text = yield* readFile(path)
+    //          return yield* parse(text)
+    'no-effect-flatmap': {
+      meta: {
+        docs: {
+          description: 'Effect.flatMap/andThen never appear — write straight-line Effect.gen',
+        },
+      },
+      create(context) {
+        return {
+          MemberExpression(node) {
+            const name = effectMember(node)
+            if (name === 'flatMap' || name === 'andThen') {
+              context.report({
+                node,
+                message: `\`Effect.${name}\` buries the control flow one closure deep. Write the step as a plain \`yield*\` inside \`Effect.gen\`, with failures as early-return guards.`,
+              })
+            }
+          },
+        }
+      },
+    },
+    // Purpose: make a module-level function a named declaration: it hoists and shows up by
+    //          name in stack traces. A const with a type annotation keeps its contextual type.
+    // NG:      const toKey = (name: string) => name.toLowerCase()
+    // OK:      function toKey(name: string) { return name.toLowerCase() }
+    // OK:      const handler: RouteHandler<typeof route> = async (c) => c.json({})
+    'function-declaration': {
+      meta: { docs: { description: 'module-level functions are function declarations' } },
       create(context) {
         if (isTestPath(filenameOf(context))) return {}
-        const names = new Set()
         return {
           Program(node) {
             for (const statement of node.body) {
-              if (statement.type === 'ImportDeclaration') {
+              const declaration =
+                statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+              if (declaration?.type !== 'VariableDeclaration') continue
+              for (const declarator of declaration.declarations) {
+                if (declarator.id.type !== 'Identifier' || declarator.id.typeAnnotation) continue
+                const type = declarator.init?.type
+                if (type !== 'ArrowFunctionExpression' && type !== 'FunctionExpression') continue
                 context.report({
-                  node: statement,
-                  message:
-                    '`utils` imports nothing: a function that needs a constant or another module belongs in `helper`.',
-                })
-              } else if (
-                statement.type === 'ExportNamedDeclaration' &&
-                statement.declaration?.type === 'FunctionDeclaration'
-              ) {
-                names.add(statement.declaration.id.name)
-              } else {
-                context.report({
-                  node: statement,
-                  message:
-                    '`utils` declares only exported functions: a function that needs a module-level constant or a private function belongs in `helper`.',
+                  node: declarator.id,
+                  message: `Declare \`${declarator.id.name}\` as \`function ${declarator.id.name}(...) { ... }\`. A named declaration reads as what it is, hoists, and shows up by name in stack traces; an anonymous function bound to a const is only warranted when the const carries a contextual type annotation.`,
                 })
               }
             }
           },
-          Identifier(node) {
-            if (!names.has(node.name)) return
-            const { parent } = node
-            if (parent.type === 'FunctionDeclaration' && parent.id === node) return
-            if (
-              parent.type === 'MemberExpression' &&
-              parent.property === node &&
-              !parent.computed
-            ) {
-              return
+        }
+      },
+    },
+    // Purpose: keep a step that is one short expression where it is used. A private function
+    //          that returns three lines or fewer and is named in one place gives the reader a
+    //          jump and nothing else.
+    //          A comment above it says why it has a name, a type guard narrows only as a
+    //          function, and an Effect program is a named function by `effect-gen-return`.
+    // NG:      function makeFullPath(base: string, path: string) { return `${base}${path}` }
+    //          const fullPath = makeFullPath(options.basePath, samplePath)
+    // OK:      const fullPath = `${options.basePath}${samplePath}`
+    // OK:      /** Headers curl sets by itself. */
+    //          function isReservedHeader(name: string) { return RESERVED.includes(name) }
+    // OK:      function isParameter(value: unknown): value is Parameter { return isRecord(value) }
+    // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
+    'no-single-use-wrapper': {
+      meta: {
+        docs: {
+          description: 'a short one-expression private function used once is written inline',
+        },
+      },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        const wrappers = new Map()
+        const uses = new Map()
+        return {
+          Program(node) {
+            for (const statement of node.body) {
+              if (statement.type !== 'FunctionDeclaration' || !statement.id) continue
+              const [only] = statement.body.body
+              if (statement.body.body.length !== 1 || only.type !== 'ReturnStatement') continue
+              if (!only.argument) continue
+              const { start, end } = only.argument.loc
+              if (end.line - start.line >= WRAPPER_MAX_LINES) continue
+              if (statement.returnType?.typeAnnotation?.type === 'TSTypePredicate') continue
+              const source = pipeSource(only.argument)
+              if (source.type === 'CallExpression' && effectMember(source.callee) === 'gen') {
+                continue
+              }
+              if (context.sourceCode.getCommentsBefore(statement).length > 0) continue
+              wrappers.set(statement.id.name, statement.id)
             }
-            if (parent.type === 'Property' && parent.key === node && !parent.shorthand) return
-            const owner = context.sourceCode
-              .getAncestors(node)
-              .find(
-                (ancestor) =>
-                  ancestor.type === 'FunctionDeclaration' &&
-                  ancestor.parent.type !== 'BlockStatement',
-              )
-            // A function may call itself: that is still one function.
-            if (owner?.id.name === node.name) return
+          },
+          Identifier(node) {
+            if (!isBindingReference(node)) return
+            uses.set(node.name, (uses.get(node.name) ?? 0) + 1)
+          },
+          'Program:exit'() {
+            for (const [name, id] of wrappers) {
+              if (uses.get(name) !== 1) continue
+              context.report({
+                node: id,
+                message: `\`${name}\` is one short expression and is used in one place: write the expression there. If the name says something the expression does not, say it in a comment above the function and it stays.`,
+              })
+            }
+          },
+        }
+      },
+    },
+    // Purpose: keep an Effect a value that is returned; only a boundary (the Vite plugin's
+    //          hooks, the tests) runs it.
+    // NG:      const text = await Effect.runPromise(readFile(path))
+    // OK:      return readFile(path)   // the caller decides when to run it
+    'no-effect-run': {
+      meta: { docs: { description: 'Effect runners appear only at a boundary' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          MemberExpression(node) {
+            const name = effectMember(node)
+            if (name === null || !EFFECT_RUNNERS.has(name)) return
             context.report({
               node,
-              message: `\`${node.name}\` is another function of \`utils\`: a function that calls one belongs in \`helper\`.`,
+              message: `\`Effect.${name}\` ends the program here. Return the Effect instead and let the caller run it — the only places that may run one are where an Effect meets something that is not one (the Vite plugin's hooks, the tests), and those are exempted by path.`,
+            })
+          },
+        }
+      },
+    },
+    // Purpose: keep a rejection in the error channel. `Effect.promise` turns it into a defect
+    //          that `orElse`, `catch` and `mapError` walk past.
+    // NG:      Effect.promise(() => fsp.readFile(path, 'utf-8'))
+    // OK:      Effect.tryPromise({ try: () => fsp.readFile(path, 'utf-8'), catch: (cause) => ... })
+    // OK:      Effect.promise(() => import('./sibling.js'))   // a bundled sibling cannot reject
+    'effect-promise-import': {
+      meta: { docs: { description: '`Effect.promise` only wraps a dynamic import' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          CallExpression(node) {
+            if (effectMember(node.callee) !== 'promise') return
+            const [thunk] = node.arguments
+            const body = FUNCTION_TYPES.has(thunk?.type) ? thunk.body : null
+            if (isDynamicImport(body)) return
+            context.report({
+              node,
+              message:
+                '`Effect.promise` promises the promise cannot reject: a rejection becomes a defect, which `orElse`, `catch` and `mapError` all walk straight past. Only a dynamic `import()` of a bundled sibling is that safe. Use `Effect.tryPromise` so the failure lands in the error channel.',
+            })
+          },
+        }
+      },
+    },
+    // Purpose: name every type alias the same way, so a type reads as a type.
+    // NG:      type openAPIDocument = { ... }
+    // OK:      type OpenAPIDocument = { ... }
+    'type-pascal-case': {
+      meta: { docs: { description: 'a type alias is PascalCase' } },
+      create(context) {
+        return {
+          TSTypeAliasDeclaration(node) {
+            if (!node.id || PASCAL_CASE.test(node.id.name)) return
+            context.report({
+              node: node.id,
+              message: `Name the type \`${node.id.name}\` in PascalCase, the way every other type here is written.`,
             })
           },
         }
@@ -562,7 +688,7 @@ export default {
         if (isTestPath(filename) || !SHIPPED_FILE.test(filename.replaceAll('\\', '/'))) return {}
         function check(source) {
           if (source?.type !== 'Literal' || typeof source.value !== 'string') return
-          if (!isBareSpecifier(source.value)) return
+          if (['.', '/', 'node:'].some((prefix) => source.value.startsWith(prefix))) return
           const name = packageOf(source.value)
           if (DECLARED.has(name)) return
           context.report({
@@ -598,7 +724,7 @@ export default {
         if (!isTestPath(filenameOf(context))) return {}
         return {
           CallExpression(node) {
-            if (isExpectCall(node)) {
+            if (node.callee.type === 'Identifier' && node.callee.name === 'expect') {
               const question = partialQuestionOf(node.arguments[0])
               if (question) {
                 context.report({
@@ -655,20 +781,106 @@ export default {
         }
       },
     },
-    'type-pascal-case': {
-      meta: { docs: { description: 'a type alias is PascalCase' } },
+    // Purpose: keep a type that is one short line where it is used. A private alias named in
+    //          one place gives the reader a jump and nothing else. A comment above it says
+    //          why it has a name, and it stays.
+    // NG:      type Style = { readonly fullySpecified: boolean }
+    //          function writeFile(path: string, style: Style) { ... }
+    // OK:      function writeFile(path: string, style: { readonly fullySpecified: boolean }) { ... }
+    'no-single-use-type': {
+      meta: { docs: { description: 'a short private type used once is written inline' } },
       create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        const aliases = new Map()
+        const uses = new Map()
         return {
-          TSTypeAliasDeclaration(node) {
-            if (!node.id || PASCAL_CASE.test(node.id.name)) return
+          Program(node) {
+            for (const statement of node.body) {
+              if (statement.type !== 'TSTypeAliasDeclaration') continue
+              if (statement.typeParameters) continue
+              const { start, end } = statement.typeAnnotation.loc
+              if (end.line - start.line >= WRAPPER_MAX_LINES) continue
+              if (context.sourceCode.getCommentsBefore(statement).length > 0) continue
+              aliases.set(statement.id.name, statement.id)
+            }
+          },
+          Identifier(node) {
+            if (node.parent.type === 'TSTypeAliasDeclaration' && node.parent.id === node) return
+            if (!isBindingReference(node)) return
+            uses.set(node.name, (uses.get(node.name) ?? 0) + 1)
+          },
+          'Program:exit'() {
+            for (const [name, id] of aliases) {
+              if (uses.get(name) !== 1) continue
+              context.report({
+                node: id,
+                message: `\`${name}\` is one short type and is used in one place: write the type there. If the name says something the type does not, say it in a comment above the alias and it stays.`,
+              })
+            }
+          },
+        }
+      },
+    },
+    // Purpose: name a value of a package where it is used. A module-level constant that only
+    //          renames an import is one more name for the same thing.
+    // NG:      export const fileSystemLayer = NodeFileSystem.layer
+    // OK:      Effect.provide(NodeFileSystem.layer)
+    'no-import-alias': {
+      meta: { docs: { description: 'a module-level constant does not rename an import' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          Program(node) {
+            const imported = new Set(
+              node.body.flatMap((statement) =>
+                statement.type === 'ImportDeclaration'
+                  ? statement.specifiers.map((specifier) => specifier.local.name)
+                  : [],
+              ),
+            )
+            for (const statement of node.body) {
+              const declaration =
+                statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+              if (declaration?.type !== 'VariableDeclaration') continue
+              for (const declarator of declaration.declarations) {
+                if (declarator.id.type !== 'Identifier' || declarator.id.typeAnnotation) continue
+                let root = declarator.init
+                while (root?.type === 'MemberExpression' && !root.computed) root = root.object
+                if (root?.type !== 'Identifier' || !imported.has(root.name)) continue
+                context.report({
+                  node: declarator.id,
+                  message: `\`${declarator.id.name}\` only renames \`${context.sourceCode.getText(declarator.init)}\`: write that where it is used.`,
+                })
+              }
+            }
+          },
+        }
+      },
+    },
+    // Purpose: keep a missing value missing. An empty string in its place hides the missing
+    //          case behind whatever the receiver happens to do with an empty string.
+    // NG:      const basePath = config.basePath ?? ''
+    // OK:      const { basePath } = config
+    'no-empty-string-fallback': {
+      meta: { docs: { description: 'a missing value is not turned into an empty string' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          LogicalExpression(node) {
+            if (node.operator !== '??') return
+            if (node.right.type !== 'Literal' || node.right.value !== '') return
             context.report({
-              node: node.id,
-              message: `Name the type \`${node.id.name}\` in PascalCase, the way every other type here is written.`,
+              node: node.right,
+              message:
+                "Do not replace a missing value with `''`. Ask for it where it is read (`value !== undefined`), or pass it on as it is so the receiver handles it by type.",
             })
           },
         }
       },
     },
+    // Purpose: make a function that answers yes/no read as a question at the call site.
+    // NG:      function nullable(schema: Schema) { return schema.nullable === true }
+    // OK:      function isNullable(schema: Schema) { return schema.nullable === true }
     'predicate-is-name': {
       meta: { docs: { description: 'a pure boolean predicate reads as a question' } },
       create(context) {
@@ -686,3 +898,6 @@ export default {
     },
   },
 }
+
+// oxlint-disable-next-line import/no-default-export -- oxlint loads a plugin through its default export
+export default plugin

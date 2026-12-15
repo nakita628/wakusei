@@ -8,12 +8,14 @@ export default defineConfig({
   //
   // `fmt.ignorePatterns` is inherited too, so keep every pattern here specific enough that it
   // matches nothing inside a workspace (a broad root-relative pattern such as `packages/**`
-  // makes the workspaces' own `vp check` exclude every file).
+  // makes the workspaces' own `vp check` exclude every file). The golden copies of the cases in
+  // `test/` are generator output, formatted by wakusei itself.
   fmt: {
     printWidth: 100,
     singleQuote: true,
     semi: false,
     sortPackageJson: true,
     experimentalSortImports: {},
+    ignorePatterns: ['test/cases/*/expected/**'],
   },
 })

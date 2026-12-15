@@ -1,13 +1,14 @@
 // oxlint-disable no-console -- the plugin reports generation progress to the Vite terminal
 import path from 'node:path'
 
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { Console, Effect, FileSystem, Result, Semaphore } from 'effect'
 
 import type { Config } from '../config/index.js'
 import { ConfigError, DEFAULT_CONFIG_FILE, isRemoteInput, parseConfig } from '../config/index.js'
 import { orpc } from '../core/index.js'
 import { resolveLayout } from '../core/layout.js'
-import { fileSystemLayer } from '../file/index.js'
+import { debounce } from '../utils/index.js'
 
 type ViteDevServer = {
   watcher: {
@@ -28,23 +29,6 @@ function toAbsolutePath(relativePath: string) {
   return path.resolve(process.cwd(), relativePath)
 }
 
-function isInputFile(filePath: string, inputDirectory: string) {
-  return (
-    filePath.startsWith(inputDirectory) &&
-    ['.yaml', '.yml', '.json', '.tsp'].some((extension) => filePath.endsWith(extension))
-  )
-}
-
-function debounce(delayMs: number, callback: () => void) {
-  const timerStorage = new WeakMap<() => void, ReturnType<typeof setTimeout>>()
-  const wrapped = () => {
-    const prev = timerStorage.get(wrapped)
-    if (prev !== undefined) clearTimeout(prev)
-    timerStorage.set(wrapped, setTimeout(callback, delayMs))
-  }
-  return wrapped
-}
-
 function toConfigError(error: unknown) {
   return new ConfigError({ message: error instanceof Error ? error.message : String(error) })
 }
@@ -60,9 +44,11 @@ function readConfigWithHotReload(server: ViteDevServer) {
       try: () => server.pluginContainer.resolveId(absoluteConfigPath),
       catch: toConfigError,
     })
-    const moduleNode = resolved ? server.moduleGraph.getModuleById(resolved.id) : undefined
-    if (moduleNode) server.moduleGraph.invalidateModule(moduleNode)
-    if (!resolved) server.moduleGraph.invalidateAll()
+    const moduleNode = resolved === null ? undefined : server.moduleGraph.getModuleById(resolved.id)
+    if (moduleNode !== undefined && moduleNode !== null) {
+      server.moduleGraph.invalidateModule(moduleNode)
+    }
+    if (resolved === null) server.moduleGraph.invalidateAll()
     const loadedModule = yield* Effect.tryPromise({
       try: () => server.ssrLoadModule(`${absoluteConfigPath}?t=${String(Date.now())}`),
       catch: toConfigError,
@@ -150,7 +136,7 @@ function cleanupStaleOutputs(previousConfig: Config, currentConfig: Config) {
       }),
       { concurrency: 'unbounded' },
     )
-    return stalePaths.filter((_, index) => removed[index])
+    return stalePaths.filter((_, index) => removed[index] === true)
   })
 }
 
@@ -195,7 +181,7 @@ function addInputGlobsToWatcher(server: ViteDevServer, absoluteInputPath: string
 
 /** The plugin's boundary: Vite's hooks are Promise/callback APIs, the generators are Effects. */
 function run<A>(program: Effect.Effect<A, never, FileSystem.FileSystem>) {
-  return Effect.runPromise(program.pipe(Effect.provide(fileSystemLayer)))
+  return Effect.runPromise(program.pipe(Effect.provide(NodeFileSystem.layer)))
 }
 
 export function wakuseiVite(): any {
@@ -219,11 +205,11 @@ export function wakuseiVite(): any {
 
   function regenerate(server?: ViteDevServer) {
     return Effect.gen(function* () {
-      if (!pluginState.current) return
+      if (pluginState.current === null) return
       yield* Console.log('🪐 wakusei')
       const logs = yield* runGeneration(pluginState.current)
-      for (const log of logs) yield* Console.log(log)
-      if (server) server.ws.send({ type: 'full-reload' })
+      yield* Effect.forEach(logs, (log) => Console.log(log), { discard: true })
+      if (server !== undefined) server.ws.send({ type: 'full-reload' })
     })
   }
 
@@ -235,9 +221,11 @@ export function wakuseiVite(): any {
         yield* Console.error(`❌ wakusei config: ${next.failure.message}`)
         return false
       }
-      if (pluginState.current) {
+      if (pluginState.current !== null) {
         const cleaned = yield* cleanupStaleOutputs(pluginState.current, next.success)
-        for (const stale of cleaned) yield* Console.log(`🧹 cleanup: ${stale}`)
+        yield* Effect.forEach(cleaned, (stale) => Console.log(`🧹 cleanup: ${stale}`), {
+          discard: true,
+        })
       }
       pluginState.current = next.success
       // A document named by its URL has no files to watch; only the config reruns it.
@@ -292,8 +280,11 @@ export function wakuseiVite(): any {
           return
         }
         if (
-          pluginState.inputDirectory &&
-          isInputFile(absoluteChanged, pluginState.inputDirectory)
+          pluginState.inputDirectory !== null &&
+          absoluteChanged.startsWith(pluginState.inputDirectory) &&
+          ['.yaml', '.yml', '.json', '.tsp'].some((extension) =>
+            absoluteChanged.endsWith(extension),
+          )
         ) {
           scheduleChanges()
         }

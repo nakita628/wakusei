@@ -1,20 +1,8 @@
-import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { Effect, FileSystem } from 'effect'
-import type { PlatformError } from 'effect'
 
-/**
- * Node's `FileSystem` implementation.
- *
- * Every function below reads the service out of the environment, so a program that uses
- * them provides this once at its boundary — the CLI folds it in through
- * `NodeServices.layer`, the Vite plugin provides it directly.
- */
-export const fileSystemLayer = NodeFileSystem.layer
-
-/** Whether a platform failure is "the path is not there", the one case worth absorbing. */
-function isNotFound(error: PlatformError.PlatformError) {
-  return error.reason._tag === 'NotFound'
-}
+// Every function below reads `FileSystem` out of the environment, so a program that uses
+// them provides Node's once at its boundary: the CLI through `NodeServices.layer`, the Vite
+// plugin through `NodeFileSystem.layer`.
 
 /** Removes a file. A path that is already gone is not an error. */
 export function unlink(path: string) {
@@ -47,9 +35,12 @@ export function exists(path: string) {
 export function readdir(dir: string) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const entries: readonly string[] = yield* fs
-      .readDirectory(dir)
-      .pipe(Effect.catchIf(isNotFound, () => Effect.succeed<string[]>([])))
+    const entries: readonly string[] = yield* fs.readDirectory(dir).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === 'NotFound',
+        () => Effect.succeed<string[]>([]),
+      ),
+    )
     return entries
   })
 }
@@ -58,9 +49,12 @@ export function readdir(dir: string) {
 export function readFile(path: string) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    return yield* fs
-      .readFileString(path)
-      .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(null)))
+    return yield* fs.readFileString(path).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === 'NotFound',
+        () => Effect.succeed(null),
+      ),
+    )
   })
 }
 

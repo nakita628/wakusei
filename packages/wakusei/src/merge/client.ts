@@ -1,6 +1,6 @@
 import type { ImportDeclaration, Node, ObjectExpression } from 'oxc-parser'
 
-import { descendantsWhere, parseSource, textOf } from '../syntax/index.js'
+import { descendantsWhere, parseSource, textOf } from '../helper/syntax.js'
 
 /** A named import the client file needs: `import { name } from 'source'`, or `import type`. */
 export type ClientImport = {
@@ -114,21 +114,15 @@ function importEdits(code: string, body: readonly Node[], imports: readonly Clie
   const declarations = body.filter(
     (statement): statement is ImportDeclaration => statement.type === 'ImportDeclaration',
   )
-  const edits: Edit[] = []
-  const lines: string[] = []
-  for (const entry of imports) {
+  // An edit, the line of a missing import, or nothing for a name that is where it belongs.
+  const found = imports.map((entry) => {
     const binding = declarations.find((declaration) =>
       declaration.specifiers.some((specifier) => specifier.local.name === entry.name),
     )
     if (binding !== undefined) {
-      if (entry.pinned === true && binding.source.value !== entry.source) {
-        edits.push({
-          start: binding.source.start,
-          end: binding.source.end,
-          text: `'${entry.source}'`,
-        })
-      }
-      continue
+      return entry.pinned === true && binding.source.value !== entry.source
+        ? { start: binding.source.start, end: binding.source.end, text: `'${entry.source}'` }
+        : undefined
     }
     const host = declarations.find(
       (declaration) =>
@@ -137,22 +131,19 @@ function importEdits(code: string, body: readonly Node[], imports: readonly Clie
         declaration.specifiers.some((specifier) => specifier.type === 'ImportSpecifier'),
     )
     const first = host?.specifiers.find((specifier) => specifier.type === 'ImportSpecifier')
-    if (first === undefined) {
-      lines.push(importLine(entry))
-    } else {
-      edits.push({ start: first.start, end: first.start, text: `${entry.name},` })
-    }
-  }
-  if (lines.length > 0) {
-    // After the last import, so that a comment at the head of the file stays at its head.
-    const at = declarations.at(-1)?.end ?? 0
-    edits.push({
-      start: at,
-      end: at,
-      text: at === 0 ? `${lines.join('\n')}\n` : `\n${lines.join('\n')}`,
-    })
-  }
-  return edits
+    return first === undefined
+      ? importLine(entry)
+      : { start: first.start, end: first.start, text: `${entry.name},` }
+  })
+  const edits: readonly Edit[] = found.filter((item) => typeof item === 'object')
+  const lines = found.filter((item) => typeof item === 'string')
+  if (lines.length === 0) return edits
+  // After the last import, so that a comment at the head of the file stays at its head.
+  const at = declarations.at(-1)?.end ?? 0
+  return [
+    ...edits,
+    { start: at, end: at, text: at === 0 ? `${lines.join('\n')}\n` : `\n${lines.join('\n')}` },
+  ]
 }
 
 /**

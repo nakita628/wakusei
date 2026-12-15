@@ -45,7 +45,7 @@ function resolveRef<T extends object>(
 ): T | undefined {
   if (value === undefined) return undefined
   if (isInline(value)) return value
-  return map?.[schemaRefToName(value.$ref ?? '')]
+  return value.$ref === undefined ? undefined : map?.[schemaRefToName(value.$ref)]
 }
 
 /** `get` + `/posts/{postId}` → `getPostsPostId`. */
@@ -73,8 +73,8 @@ function makeSuccessStatus(method: HttpMethod, responses: Operation['responses']
 /** oRPC's own defaults already say `OK` / `Created` / `No Content`. */
 function makeSuccessDescription(response: Responses | undefined) {
   const description = response?.description
-  if (!description || ['OK', 'Created', 'No Content'].includes(description)) return undefined
-  return description
+  if (description === undefined || description === '') return undefined
+  return ['OK', 'Created', 'No Content'].includes(description) ? undefined : description
 }
 
 /** `application/json`'s schema, for a request body or a response. */
@@ -92,14 +92,14 @@ function makeOperationInfos(
 ): readonly OperationInfo[] {
   const components = openapi.components
   const pathItem = resolveRef(rawPathItem, components?.pathItems)
-  if (!pathItem) return []
+  if (pathItem === undefined) return []
   return HTTP_METHODS.flatMap((method) => {
     const operation = pathItem[method]
-    if (!operation) return []
+    if (operation === undefined) return []
     const resolve = (raw: readonly (Parameter | Reference)[] | undefined) =>
       (raw ?? []).flatMap((p) => {
         const parameter = resolveRef(p, components?.parameters)
-        return parameter ? [parameter] : []
+        return parameter === undefined ? [] : [parameter]
       })
     // An operation-level parameter overrides the Path Item's one with the same name and location.
     const parameters = [
@@ -156,6 +156,11 @@ export function makeOperations(openapi: OpenAPI) {
   ])
 }
 
+/** `name` followed by the first number from `n` on that none of `taken` has. */
+function numbered(name: string, taken: ReadonlySet<string>, n: number): string {
+  return taken.has(`${name}${n}`) ? numbered(name, taken, n + 1) : `${name}${n}`
+}
+
 /**
  * A name is the method and the words of the path, so paths that differ only in what is not a
  * word spell the same one: `/groups/{id}/epics` and `/groups/{id}/-/epics`, `/service-types`
@@ -171,10 +176,9 @@ export function makeOperations(openapi: OpenAPI) {
 function makeUniqueNames(operations: readonly OperationInfo[]): readonly OperationInfo[] {
   const groups = Map.groupBy(operations, (operation) => operation.name)
   if (groups.size === operations.length) return operations
-  const taken = new Set(groups.keys())
-  const renamed = new Map<OperationInfo, string>()
-  for (const [name, group] of groups) {
-    const rest = group
+  // Every operation after the first of its group, in the order the numbers are handed out.
+  const later = [...groups.values()].flatMap((group) =>
+    group
       .toSorted((a, b) =>
         a.path.length === b.path.length
           ? a.path < b.path
@@ -182,14 +186,18 @@ function makeUniqueNames(operations: readonly OperationInfo[]): readonly Operati
             : 1
           : a.path.length - b.path.length,
       )
-      .slice(1)
-    let suffix = 2
-    for (const operation of rest) {
-      while (taken.has(`${name}${suffix}`)) suffix += 1
-      taken.add(`${name}${suffix}`)
-      renamed.set(operation, `${name}${suffix}`)
-    }
-  }
+      .slice(1),
+  )
+  const { renamed } = later.reduce(
+    (acc, operation) => {
+      const name = numbered(operation.name, acc.taken, 2)
+      return {
+        taken: new Set([...acc.taken, name]),
+        renamed: new Map([...acc.renamed, [operation, name]]),
+      }
+    },
+    { taken: new Set(groups.keys()), renamed: new Map<OperationInfo, string>() },
+  )
   return operations.map((operation) => {
     const name = renamed.get(operation)
     return name === undefined ? operation : { ...operation, name }
@@ -206,7 +214,7 @@ function makeUniqueNames(operations: readonly OperationInfo[]): readonly Operati
  */
 export function makeResourceName(path: string) {
   const first = path.split('/').find(Boolean)
-  if (!first || first.startsWith('{')) return 'root'
+  if (first === undefined || first.startsWith('{')) return 'root'
   const name = first
     .normalize('NFC')
     .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, '-')

@@ -25,7 +25,13 @@ type ExportFlag =
 
 /** The config `orpc()` runs from (the shape `parseConfig` returns). */
 export type WakuseiConfig = {
-  readonly input: string
+  readonly input:
+    | `${string}.yaml`
+    | `${string}.yml`
+    | `${string}.json`
+    | `${string}.tsp`
+    | `http://${string}`
+    | `https://${string}`
   readonly mode: 'server' | 'contract'
   readonly output: string
   readonly schema: SchemaLib
