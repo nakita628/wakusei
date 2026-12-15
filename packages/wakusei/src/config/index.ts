@@ -77,15 +77,6 @@ const DirectorySchema = Schema.String.check(
  */
 const SAFE_IN_STRING_LITERAL = /^[^\s'"`\\]+$/u
 
-/**
- * `import` named the specifier one output was imported by. A generated file now works the
- * specifier out itself, so the key is refused with where that rule lives.
- */
-const RemovedImportSchema = Schema.Never.annotate({
-  message:
-    'import was removed: a generated file imports the schemas relatively, under pathAlias inside `<output>/src`, or by `package` from another package.',
-})
-
 const PackageSchema = Schema.String.check(
   Schema.isPattern(SAFE_IN_STRING_LITERAL, {
     message: 'must be a module specifier, with no whitespace or quotes',
@@ -165,9 +156,7 @@ function splitUnion<Shared extends Schema.Struct.Fields>(shared: Shared) {
   ])
 }
 
-const OutputSchema = splitUnion({
-  import: Schema.optionalKey(RemovedImportSchema),
-}).annotate({
+const OutputSchema = splitUnion({}).annotate({
   title: 'Generated output target',
   description:
     'Where one group of generated code is written. `split` picks directory mode or single-file mode.',
@@ -178,7 +167,6 @@ const OutputSchema = splitUnion({
 })
 
 const exportTypesFields = {
-  import: Schema.optionalKey(RemovedImportSchema),
   exportTypes: FlagSchema.annotate({
     description: 'Also export the TypeScript type inferred from each generated schema.',
   }),
@@ -558,11 +546,12 @@ export function parseConfig(config: unknown) {
   }).pipe(
     Effect.mapError((error) => {
       const issue = formatIssue(error.issue).issues[0]
-      const path = (issue?.path ?? [])
+      if (issue === undefined) return new ConfigError({ message: 'Invalid config' })
+      const path = (issue.path ?? [])
         .map((segment) => String(typeof segment === 'object' ? segment.key : segment))
         .join('.')
       const prefix = path === '' ? '' : `${path}: `
-      return new ConfigError({ message: `Invalid config: ${prefix}${issue?.message ?? ''}` })
+      return new ConfigError({ message: `Invalid config: ${prefix}${issue.message}` })
     }),
   )
 }

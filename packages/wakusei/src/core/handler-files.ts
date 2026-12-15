@@ -46,24 +46,31 @@ function makeFileResource(file: string) {
  * them; nothing is renamed.
  */
 function matchHandlerFiles(names: readonly string[], existing: readonly string[]) {
-  const taken = new Set(names.map((name) => fold(`${name}.ts`)))
-  const resolved = new Map<string, string>()
   const passes: readonly ((name: string, file: string) => boolean)[] = [
     (name, file) => fold(file) === fold(`${name}.ts`),
     (name, file) => makeFileResource(file) === name,
     (name, file) => makeFileKey(file) === makeFileKey(name),
   ]
-  for (const [index, matches] of passes.entries()) {
-    for (const name of names) {
-      if (resolved.has(name)) continue
-      const file = existing.find(
-        (entry) => (index === 0 || !taken.has(fold(entry))) && matches(name, entry),
-      )
-      if (file === undefined) continue
-      resolved.set(name, file)
-      taken.add(fold(file))
-    }
-  }
+  // Every group under the first pass, then every group under the second, and so on.
+  const { resolved } = passes
+    .flatMap((matches, index) => names.map((name) => ({ name, matches, isFirstPass: index === 0 })))
+    .reduce(
+      (acc, { name, matches, isFirstPass }) => {
+        if (acc.resolved.has(name)) return acc
+        const file = existing.find(
+          (entry) => (isFirstPass || !acc.taken.has(fold(entry))) && matches(name, entry),
+        )
+        if (file === undefined) return acc
+        return {
+          resolved: new Map([...acc.resolved, [name, file]]),
+          taken: new Set([...acc.taken, fold(file)]),
+        }
+      },
+      {
+        resolved: new Map<string, string>(),
+        taken: new Set(names.map((name) => fold(`${name}.ts`))),
+      },
+    )
   return new Map(names.map((name) => [name, resolved.get(name) ?? `${name}.ts`]))
 }
 

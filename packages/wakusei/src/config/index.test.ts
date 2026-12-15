@@ -388,16 +388,6 @@ describe('parseConfig', () => {
       'components.schemas.package: must be a module specifier, with no whitespace or quotes',
     ],
     [
-      'components.schemas.import, which was removed',
-      { ...base, components: { schemas: { output: 'src/schemas.ts', import: '@/schemas' } } },
-      'components.schemas.import: import was removed: a generated file imports the schemas relatively, under pathAlias inside `<output>/src`, or by `package` from another package.',
-    ],
-    [
-      'components.responses.import, which was removed',
-      { ...base, components: { responses: { output: 'src/r.ts', import: '@/schemas' } } },
-      'components.responses.import: import was removed: a generated file imports the schemas relatively, under pathAlias inside `<output>/src`, or by `package` from another package.',
-    ],
-    [
       'package on a kind other files never import',
       { ...base, components: { responses: { output: 'src/r.ts', package: '@p/r' } } },
       'components.responses.package: Expected no excess property',

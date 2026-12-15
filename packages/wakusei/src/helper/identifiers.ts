@@ -1,6 +1,6 @@
 import type { Node, Statement } from 'oxc-parser'
 
-import { parseSource, walk } from '../syntax/index.js'
+import { parseSource, walk } from './syntax.js'
 
 /**
  * A declaration's own name, an object key or a member name is not a reference. Identifier

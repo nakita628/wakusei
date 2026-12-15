@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 import { makeSchemaIdentifiers } from 'oas-truth'
 
-import { EMIT_CONCURRENCY, emit } from '../emit/index.js'
+import { emit } from '../emit/index.js'
 import { unlink } from '../file/index.js'
 import {
   makeContract,
@@ -75,18 +75,18 @@ function writeHandlerFiles(
       new Map(
         [...groups].map(([group, operations]) => {
           const code = makeCode(operations)
-          const own = existing.get(fileOf.get(group) ?? '')
+          const file = fileOf.get(group)
+          const own = file === undefined ? undefined : existing.get(file)
           return [group, own === undefined ? code : mergeProcedureFile(own, code, managed)]
         }),
       ),
       managed,
     )
-    const files = [...groups.keys()].map((group) => ({
-      name: fileOf.get(group) ?? `${group}.ts`,
-      code: codes.get(group) ?? '',
-    }))
-    yield* Effect.forEach(files, (file) => emit(file.code, dir, path.join(dir, file.name)), {
-      concurrency: EMIT_CONCURRENCY,
+    const files = [...groups.keys()].flatMap((group) => {
+      const code = codes.get(group)
+      return code === undefined ? [] : [{ name: fileOf.get(group) ?? `${group}.ts`, code }]
+    })
+    yield* Effect.forEach(files, (file) => emit(file.code, path.join(dir, file.name)), {
       discard: true,
     })
     if (files.length > 0) {
@@ -95,13 +95,13 @@ function writeHandlerFiles(
         .toSorted()
         .map((name) => `export*from'./${name}'`)
         .join('\n')
-      yield* emit(barrel, dir, path.join(dir, 'index.ts'))
+      yield* emit(barrel, path.join(dir, 'index.ts'))
     }
     const expected = new Set([...files.map((file) => file.name), ...kept])
     yield* Effect.forEach(
       [...existing.keys()].filter((file) => !expected.has(file)),
       (file) => unlink(path.join(dir, file)),
-      { concurrency: EMIT_CONCURRENCY, discard: true },
+      { discard: true },
     )
   })
 }
@@ -140,7 +140,7 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     if (isSchemasInContract(layout)) {
       const parts = [...makeSchemaCodes(openapi, config), contract].filter((part) => part !== '')
       if (parts.length > 0) {
-        yield* emit(withImports(parts.join('\n\n'), libraryImports), path.dirname(file), file)
+        yield* emit(withImports(parts.join('\n\n'), libraryImports), file)
       }
     } else if (contract !== '') {
       const from = makeSchemasSpecifier(layout, path.dirname(file))
@@ -148,7 +148,7 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
         ...libraryImports,
         ...makeSchemaImports(context.identifiers, from),
       ])
-      yield* emit(code, path.dirname(file), file)
+      yield* emit(code, file)
     }
     const dir = layout.handlersDir
     if (dir === undefined) return
@@ -178,5 +178,5 @@ export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: s
   ].filter((part) => part !== '')
   if (parts.length === 0) return Effect.void
   const code = withImports(parts.join('\n\n'), makeLibraryImports(config.schema))
-  return emit(code, path.dirname(file), file)
+  return emit(code, file)
 }

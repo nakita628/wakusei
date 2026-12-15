@@ -22,6 +22,8 @@
         // Copy templates completed inside __generated__/<case> before generation; their
         // imports only resolve there, where the per-case tsc checks them.
         "overlays/**",
+        // Generator output committed as the golden copy (runtime/golden.test.ts).
+        "cases/*/expected/**",
       ],
       "ignoreDependencies": [
         // Imported by the generated code under __generated__ (gitignored) and by the TypeSpec

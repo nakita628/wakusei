@@ -39,17 +39,21 @@ function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
 function makeRoute(operation: OperationInfo, prefix: string | undefined) {
   const parts = [
     `method:${JSON.stringify(operation.method.toUpperCase())}`,
-    `path:${JSON.stringify(`${prefix ?? ''}${operation.path}`)}`,
-    ...(operation.tags && operation.tags.length > 0
+    `path:${JSON.stringify(prefix === undefined ? operation.path : `${prefix}${operation.path}`)}`,
+    ...(operation.tags !== undefined && operation.tags.length > 0
       ? [`tags:${JSON.stringify(operation.tags)}`]
       : []),
-    ...(operation.summary ? [`summary:${JSON.stringify(operation.summary)}`] : []),
-    ...(operation.description ? [`description:${JSON.stringify(operation.description)}`] : []),
+    ...(operation.summary !== undefined && operation.summary !== ''
+      ? [`summary:${JSON.stringify(operation.summary)}`]
+      : []),
+    ...(operation.description !== undefined && operation.description !== ''
+      ? [`description:${JSON.stringify(operation.description)}`]
+      : []),
     ...(operation.deprecated === true ? ['deprecated:true'] : []),
     ...(operation.successStatus === 200 ? [] : [`successStatus:${operation.successStatus}`]),
-    ...(operation.successDescription
-      ? [`successDescription:${JSON.stringify(operation.successDescription)}`]
-      : []),
+    ...(operation.successDescription === undefined
+      ? []
+      : [`successDescription:${JSON.stringify(operation.successDescription)}`]),
   ]
   return `.meta(openapi({${parts.join(',')}}))`
 }
@@ -108,10 +112,10 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
       })),
   )
   const body = getJsonSchema(operation.requestBody?.content)
-  if (body && parameterFields.length === 0) {
+  if (body !== undefined && parameterFields.length === 0) {
     return `.input(${makeSchemaExpression(body, context)})`
   }
-  const resolved = body?.$ref ? context.schemas?.[schemaRefToName(body.$ref)] : body
+  const resolved = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
   const bodyFields = Object.entries(resolved?.properties ?? {}).map(([key, property]) => ({
     key,
     code: library.field(
@@ -124,12 +128,12 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
   return fields.length > 0 ? `.input(${library.object(fields)})` : ''
 }
 
-function makeOutput(operation: OperationInfo, context: ProcedureContext) {
-  return operation.output ? `.output(${makeSchemaExpression(operation.output, context)})` : ''
-}
-
 function makeChain(operation: OperationInfo, context: ProcedureContext) {
-  return `${makeRoute(operation, context.prefix)}${makeInput(operation, context)}${makeOutput(operation, context)}`
+  const output =
+    operation.output === undefined
+      ? ''
+      : `.output(${makeSchemaExpression(operation.output, context)})`
+  return `${makeRoute(operation, context.prefix)}${makeInput(operation, context)}${output}`
 }
 
 /** `@orpc/server` procedures, each with a stub handler for the merge to fill. */

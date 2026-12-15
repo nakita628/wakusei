@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 import { makeAdapter } from 'oas-truth'
 
-import { emitFiles } from '../emit/index.js'
+import { emit } from '../emit/index.js'
 import type { ComponentKind } from '../generator/components.js'
 import { makeComponentCode, makeComponentDeclarations } from '../generator/components.js'
 import { makeSchemaDeclarations } from '../generator/schemas.js'
@@ -94,9 +94,7 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
       ),
     ].filter((part) => part !== '')
     if (parts.length === 0) return Effect.void
-    return emitFiles([
-      { path: layout.schemas.file, code: withImports(parts.join('\n\n'), libraryImports) },
-    ])
+    return emit(withImports(parts.join('\n\n'), libraryImports), layout.schemas.file)
   }
 
   const schemaFiles: readonly File[] = layout.schemas.split
@@ -148,10 +146,15 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
     return [{ path: file, code: withImports(code, [...libraryImports, ...schemaImports]) }]
   })
   const schemasModule = schemaFiles.length > 0 && !layout.schemas.split ? [layout.schemas.file] : []
-  return emitFiles([
-    ...schemaFiles,
-    ...splitFiles,
-    ...componentFiles,
-    ...makeComponentsBarrel([...schemasModule, ...componentFiles.map((file) => file.path)]),
-  ])
+  // One file at a time, stopping at the first failure.
+  return Effect.forEach(
+    [
+      ...schemaFiles,
+      ...splitFiles,
+      ...componentFiles,
+      ...makeComponentsBarrel([...schemasModule, ...componentFiles.map((file) => file.path)]),
+    ],
+    (file) => emit(file.code, file.path),
+    { discard: true },
+  )
 }

@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": { "types": ["node"], "allowJs": true },
   "include": ["runtime/**/*.ts", "scripts/**/*.ts", "cases/*/wakusei.config.ts", "vite.config.ts"]
 }
