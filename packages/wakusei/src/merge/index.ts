@@ -1,8 +1,6 @@
 import type {
-  BlockStatement,
   CallExpression,
   ExportNamedDeclaration,
-  FunctionBody,
   ImportDeclaration,
   Node,
   Program,
@@ -55,8 +53,21 @@ type ChainCall = {
   readonly next: string
 }
 
+/** What `.handler(...)` is called with, when it is more than the stub the generator writes. */
+type Handler = {
+  /** The whole argument as written: `async ({ input, context }) => { … }`, `myHandler`. */
+  readonly text: string
+  /**
+   * The body alone (a block or an expression), for an async arrow function that takes what
+   * a stub takes, `()` or `({ input })`: that much is the generator's, and is written again
+   * so that it follows the document. Any other argument is kept whole.
+   */
+  readonly body: string | undefined
+}
+
 type Customization = {
-  readonly handlerBody: string
+  /** `undefined` for the stub the generator writes, which is no one's code. */
+  readonly handler: Handler | undefined
   /** `.use(...)` calls, each with the generated call it stood before. */
   readonly useNodes: readonly { readonly text: string; readonly beforeMethod: string }[]
   /** Whatever follows `.handler(...)` (`.callable()`, `.actionable()`, …). */
@@ -126,22 +137,120 @@ function procedures(source: Source): readonly Procedure[] {
   return source.program.body.flatMap((statement) => procedureOf(statement) ?? [])
 }
 
+/** The text of the property `name` of an object literal, when it is a string literal. */
+function stringProperty(object: Node, name: string) {
+  if (object.type !== 'ObjectExpression') return undefined
+  const value = object.properties.flatMap((property) => {
+    if (property.type !== 'Property' || property.computed) return []
+    const key =
+      property.key.type === 'Identifier'
+        ? property.key.name
+        : property.key.type === 'Literal'
+          ? property.key.value
+          : undefined
+    return key === name && property.value.type === 'Literal' ? [property.value.value] : []
+  })[0]
+  return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * The route a procedure declares, as `GET /pets/{id}`: read from `.meta(openapi({...}))`, or
+ * from the `.route({...})` of a file written for oRPC 1. `undefined` when the chain declares
+ * none, as in a handler file that implements a contract (`os.getPets.handler(...)`).
+ */
+function routeOf(procedure: Procedure) {
+  return procedure.calls.flatMap((entry) => {
+    if (entry.method === undefined || !ROUTE_METHODS.has(entry.method)) return []
+    const arg = entry.call.arguments[0]
+    const object = arg?.type === 'CallExpression' ? arg.arguments[0] : arg
+    if (object === undefined) return []
+    const method = stringProperty(object, 'method')
+    const path = stringProperty(object, 'path')
+    return method === undefined || path === undefined ? [] : [`${method.toUpperCase()} ${path}`]
+  })[0]
+}
+
+/**
+ * The procedure of `existing` each of `generated` continues, by the name of the generated
+ * one. A procedure is first the one that declares the same route: a name is handed out among
+ * the paths that spell it (`makeUniqueNames`), so it moves to another operation when the
+ * document loses the path that held it, and the handler written under it must not move with
+ * it. A procedure whose route no existing one declares (a contract implementation, which
+ * declares none; a path that was renamed; a new prefix) is the one of the same name, unless
+ * that one already went to the procedure of its own route.
+ */
+function matchProcedures(existing: readonly Procedure[], generated: readonly Procedure[]) {
+  // Reversed, so that of two procedures declaring one route the first is kept.
+  const byRoute = new Map(
+    existing.toReversed().flatMap((procedure) => {
+      const route = routeOf(procedure)
+      return route === undefined ? [] : [[route, procedure] as const]
+    }),
+  )
+  const byName = new Map(existing.map((procedure) => [procedure.name, procedure] as const))
+  const routed = new Map(
+    generated.flatMap((procedure) => {
+      const route = routeOf(procedure)
+      const match = route === undefined ? undefined : byRoute.get(route)
+      return match === undefined ? [] : [[procedure.name, match] as const]
+    }),
+  )
+  const claimed = new Set(routed.values())
+  return new Map(
+    generated.flatMap((procedure) => {
+      const named = byName.get(procedure.name)
+      const match =
+        routed.get(procedure.name) ??
+        (named === undefined || claimed.has(named) ? undefined : named)
+      return match === undefined ? [] : [[procedure.name, match] as const]
+    }),
+  )
+}
+
 function findCall(procedure: Procedure, method: string) {
   return procedure.calls.find((entry) => entry.method === method)?.call
 }
 
-function handlerBodyOf(
-  call: CallExpression | undefined,
-): BlockStatement | FunctionBody | undefined {
-  const arg = call?.arguments[0]
-  if (arg?.type === 'ArrowFunctionExpression') {
-    return arg.body.type === 'BlockStatement' ? arg.body : undefined
-  }
-  return arg?.type === 'FunctionExpression' ? (arg.body ?? undefined) : undefined
+/** Where the arguments of a call start and end, or `undefined` for a call without any. */
+function argumentsSpan(call: CallExpression | undefined) {
+  const first = call?.arguments.at(0)
+  const last = call?.arguments.at(-1)
+  return first === undefined || last === undefined
+    ? undefined
+    : { start: first.start, end: last.end }
 }
 
-function isStubBody(body: string) {
-  return body.replaceAll(/\s/gu, '') === '{}'
+/**
+ * Whether `.handler(...)` still holds the stub the generator writes: one function whose
+ * body is an empty block. An expression body (`async () => read()`), a reference to a
+ * function (`myHandler`) and a block with as much as a comment in it are the user's.
+ */
+function isStubHandler(code: string, call: CallExpression) {
+  if (call.arguments.length !== 1) return call.arguments.length === 0
+  const arg = call.arguments[0]
+  const body =
+    arg?.type === 'ArrowFunctionExpression' || arg?.type === 'FunctionExpression'
+      ? arg.body
+      : undefined
+  return body?.type === 'BlockStatement' && textOf(code, body).replaceAll(/\s/gu, '') === '{}'
+}
+
+/** What a stub takes, as the generator and a formatter write it, without whitespace. */
+const STUB_HEADS: ReadonlySet<string> = new Set(['async()=>', 'async({input})=>'])
+
+/** The body of an arrow function whose head is a stub's, or `undefined`. */
+function stubHeadedBody(code: string, call: CallExpression) {
+  const arg = call.arguments.length === 1 ? call.arguments[0] : undefined
+  if (arg?.type !== 'ArrowFunctionExpression') return undefined
+  const head = code.slice(arg.start, arg.body.start).replaceAll(/\s/gu, '')
+  return STUB_HEADS.has(head) ? arg.body : undefined
+}
+
+function handlerOf(code: string, call: CallExpression | undefined): Handler | undefined {
+  const span = argumentsSpan(call)
+  if (call === undefined || span === undefined || isStubHandler(code, call)) return undefined
+  const body = stubHeadedBody(code, call)
+  return { text: textOf(code, span), body: body === undefined ? undefined : textOf(code, body) }
 }
 
 function extractCustomization(source: Source, procedure: Procedure): Customization {
@@ -155,19 +264,34 @@ function extractCustomization(source: Source, procedure: Procedure): Customizati
     }))
   const postHandler =
     handlerCall === undefined ? '' : code.slice(handlerCall.end, procedure.statement.end).trimEnd()
-  const body = handlerBodyOf(handlerCall)
   return {
-    handlerBody: body === undefined ? '{}' : textOf(code, body),
+    handler: handlerOf(code, handlerCall),
     useNodes,
     postHandler,
   }
 }
 
 function hasUserCode(custom: Customization) {
-  return !isStubBody(custom.handlerBody) || custom.useNodes.length > 0 || custom.postHandler !== ''
+  return custom.handler !== undefined || custom.useNodes.length > 0 || custom.postHandler !== ''
 }
 
-/** Re-applies the user's `.use()` calls, handler body and post-handler calls to a generated statement. */
+/**
+ * Where the user's handler goes in a generated statement: over the body of the stub when
+ * what it takes is the generator's to write (`Handler.body`), over the whole argument
+ * otherwise: more parameters (`async ({ input, context }) => …`) are the user's too, and a
+ * handler need not be a function written in place at all (`myHandler`).
+ */
+function handlerReplacement(source: Source, procedure: Procedure, custom: Customization) {
+  const call = findCall(procedure, 'handler')
+  const span = argumentsSpan(call)
+  if (custom.handler === undefined || call === undefined || span === undefined) return []
+  const stubBody = custom.handler.body === undefined ? undefined : stubHeadedBody(source.code, call)
+  return stubBody === undefined || custom.handler.body === undefined
+    ? [{ ...span, insert: custom.handler.text }]
+    : [{ start: stubBody.start, end: stubBody.end, insert: custom.handler.body }]
+}
+
+/** Re-applies the user's `.use()` calls, handler and post-handler calls to a generated statement. */
 function mergeChain(source: Source, procedure: Procedure, custom: Customization) {
   const { start } = procedure.statement
   const useInsertions = custom.useNodes.flatMap((useNode) => {
@@ -182,20 +306,16 @@ function mergeChain(source: Source, procedure: Procedure, custom: Customization)
         : undefined)
     const callee = before?.callee
     if (callee?.type !== 'MemberExpression' || callee.computed) return []
-    const pos = callee.property.start - 1 - start
+    const pos = callee.property.start - 1
     return [{ start: pos, end: pos, insert: useNode.text }]
   })
-  const body = isStubBody(custom.handlerBody)
-    ? undefined
-    : handlerBodyOf(findCall(procedure, 'handler'))
+  // Positions in the file, applied last first to the text of the statement.
   const replacements = [
     ...useInsertions,
-    ...(body === undefined
-      ? []
-      : [{ start: body.start - start, end: body.end - start, insert: custom.handlerBody }]),
+    ...handlerReplacement(source, procedure, custom),
   ].toSorted((a, b) => b.start - a.start)
   const merged = replacements.reduce(
-    (text, rep) => `${text.slice(0, rep.start)}${rep.insert}${text.slice(rep.end)}`,
+    (text, rep) => `${text.slice(0, rep.start - start)}${rep.insert}${text.slice(rep.end - start)}`,
     textOf(source.code, procedure.statement),
   )
   return `${merged}${custom.postHandler}`
@@ -230,7 +350,7 @@ function mergeImports(existing: Source, generated: Source, managed: ReadonlySet<
 }
 
 /**
- * Regenerates a procedure file while keeping what the user wrote: handler bodies,
+ * Regenerates a procedure file while keeping what the user wrote: handlers,
  * `.use()` middleware in its position, calls after `.handler(...)`, and imports from
  * modules the generator does not own (`managed` lists the project modules it does).
  * Procedures the spec no longer has are dropped; new ones arrive as stubs.
@@ -246,17 +366,15 @@ export function mergeProcedureFile(
 ) {
   const existingFile = parse(existing)
   if (existingFile.errors.length > 0) return existing
-  const customizations = new Map(
-    procedures(existingFile).map((procedure) => [
-      procedure.name,
-      extractCustomization(existingFile, procedure),
-    ]),
-  )
-  if (customizations.size === 0) return generated
+  const existingProcedures = procedures(existingFile)
+  if (existingProcedures.length === 0) return generated
   const generatedFile = parse(generated)
-  const sections = procedures(generatedFile).flatMap((procedure) => {
+  const generatedProcedures = procedures(generatedFile)
+  const matches = matchProcedures(existingProcedures, generatedProcedures)
+  const sections = generatedProcedures.flatMap((procedure) => {
     if (findCall(procedure, 'handler') === undefined) return []
-    const custom = customizations.get(procedure.name)
+    const match = matches.get(procedure.name)
+    const custom = match === undefined ? undefined : extractCustomization(existingFile, match)
     return [
       custom !== undefined && hasUserCode(custom)
         ? mergeChain(generatedFile, procedure, custom)
@@ -327,7 +445,7 @@ function importOf(source: Source, decl: ImportDeclaration, names: ReadonlySet<st
 
 /**
  * Carries into `code` what the user wrote in `existingCode` for the procedures `code` still
- * has as stubs (handler body, `.use()` middleware, calls after `.handler(...)`), with the
+ * has as stubs (handler, `.use()` middleware, calls after `.handler(...)`), with the
  * imports they refer to that `code` does not bind yet. A procedure `code` already
  * implements keeps its own. For procedures that moved from another handler file, as the
  * files written before kebab case do: `code` is the file of their resource, merged with its
@@ -341,14 +459,11 @@ export function mergeProcedureBodies(
   const existingFile = parse(existingCode)
   const file = parse(code)
   if (existingFile.errors.length > 0 || file.errors.length > 0) return code
-  const customizations = new Map(
-    procedures(existingFile).map((procedure) => [
-      procedure.name,
-      extractCustomization(existingFile, procedure),
-    ]),
-  )
-  const moved = procedures(file).flatMap((procedure) => {
-    const custom = customizations.get(procedure.name)
+  const own = procedures(file)
+  const matches = matchProcedures(procedures(existingFile), own)
+  const moved = own.flatMap((procedure) => {
+    const match = matches.get(procedure.name)
+    const custom = match === undefined ? undefined : extractCustomization(existingFile, match)
     if (
       custom === undefined ||
       !hasUserCode(custom) ||
@@ -390,7 +505,8 @@ function statementKey(source: Source, statement: Program['body'][number]) {
 
 function isSameCustomization(a: Customization, b: Customization) {
   return (
-    a.handlerBody === b.handlerBody &&
+    // A handler whose head is the generator's is the same whatever that head reads now.
+    (a.handler?.body ?? a.handler?.text) === (b.handler?.body ?? b.handler?.text) &&
     a.postHandler === b.postHandler &&
     a.useNodes.length === b.useNodes.length &&
     a.useNodes.every(
@@ -413,12 +529,19 @@ export function isCarriedWhole(existingCode: string, codes: readonly string[]) {
   const existingFile = parse(existingCode)
   if (existingFile.errors.length > 0) return false
   const files = codes.map(parse)
+  const existingProcedures = procedures(existingFile)
+  // What each of `codes` holds for a procedure of the existing file, by the name it has there.
   const held = new Map(
-    files.flatMap((file) =>
-      procedures(file).map(
-        (procedure) => [procedure.name, extractCustomization(file, procedure)] as const,
-      ),
-    ),
+    files.flatMap((file) => {
+      const own = procedures(file)
+      const matches = matchProcedures(existingProcedures, own)
+      return own.flatMap((procedure) => {
+        const match = matches.get(procedure.name)
+        return match === undefined
+          ? []
+          : [[match.name, extractCustomization(file, procedure)] as const]
+      })
+    }),
   )
   const generated = new Set(
     files.flatMap((file) =>

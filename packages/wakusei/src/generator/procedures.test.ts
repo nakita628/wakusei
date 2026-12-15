@@ -250,6 +250,81 @@ describe('makeServerProcedures', () => {
   })
 })
 
+function json(schema: unknown) {
+  return { 'application/json': { schema } }
+}
+
+describe('a body that has no properties, next to parameters', () => {
+  const parameters = [
+    { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+    { name: 'tag', in: 'query', schema: { type: 'string' } },
+  ]
+  const make = (requestBody: unknown, lib: 'zod' | 'valibot' | 'arktype' = 'zod') => {
+    const document = {
+      openapi: '3.1.0',
+      info: { title: 't', version: '1' },
+      paths: { '/pets/{id}': { post: { parameters, requestBody, responses: {} } } },
+      components: { schemas },
+    }
+    return { operations: makeOperations(document as never), context: { ...context, lib } }
+  }
+  const ROUTE =
+    'os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201,inputStructure:"detailed"}))'
+
+  it('keeps the request in its parts, with a required body', () => {
+    const { operations: ops, context: ctx } = make({
+      required: true,
+      content: json({ type: 'array', items: { type: 'integer' } }),
+    })
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())})).handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())}))} as const',
+    )
+  })
+
+  it.each([
+    ['a string', { type: 'string' }, 'z.string()'],
+    [
+      'a oneOf',
+      { oneOf: [{ type: 'string' }, { type: 'integer' }] },
+      'z.xor([z.string(),z.int()])',
+    ],
+    [
+      'a reference to a schema without properties',
+      { $ref: '#/components/schemas/Tag' },
+      'TagSchema',
+    ],
+  ])('keeps a body that is %s, optional when the request body is', (_, schema, expression) => {
+    const { operations: ops, context: ctx } = make({ content: json(schema) })
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{})`,
+    )
+  })
+
+  it('marks an optional part as each library does', () => {
+    const requestBody = { content: json({ type: 'string' }) }
+    const valibot = make(requestBody, 'valibot')
+    expect(makeServerProcedures(valibot.operations, valibot.context)).toBe(
+      `export const postPetsId=${ROUTE}.input(v.object({params:v.object({id:v.string()}),query:v.optional(v.object({tag:v.optional(v.string())})),body:v.optional(v.string())})).handler(async({input})=>{})`,
+    )
+    const arktype = make(requestBody, 'arktype')
+    expect(makeServerProcedures(arktype.operations, arktype.context)).toBe(
+      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{})`,
+    )
+  })
+
+  it('still joins the properties of an object body with the parameters', () => {
+    const { operations: ops, context: ctx } = make({
+      content: json({ $ref: '#/components/schemas/Pet' }),
+    })
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),tag:z.string().exactOptional(),name:z.string().exactOptional()})).handler(async({input})=>{})',
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(

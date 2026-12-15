@@ -28,3 +28,8 @@ export const putPostsPostId = os.handler(async ({ input }) => {
 export const deletePostsPostId = os.handler(async () => {
   return undefined
 })
+
+// An expression body: the whole argument of `.handler(...)` is the user's, not only a block.
+export const putPostsPostIdRatings = os.handler(async ({ input }) =>
+  input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+)

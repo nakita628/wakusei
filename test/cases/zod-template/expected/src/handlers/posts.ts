@@ -28,3 +28,7 @@ export const putPostsPostId = os.putPostsPostId.handler(async ({ input }) => {
 export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {
   return undefined
 })
+
+export const putPostsPostIdRatings = os.putPostsPostIdRatings.handler(async ({ input }) =>
+  input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+)

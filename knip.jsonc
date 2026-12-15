@@ -6,13 +6,7 @@
   // beside it; code that is simply unused is deleted instead.
   "workspaces": {
     ".": {},
-    "packages/wakusei": {
-      "ignoreDependencies": [
-        // The provider `test.coverage` in vite.config.ts would load. It is not installed:
-        // coverage is run by hand, after adding it.
-        "@vitest/coverage-v8",
-      ],
-    },
+    "packages/wakusei": {},
     "test": {
       "entry": [
         // Read by the wakusei CLI (scripts/generate.mjs), one per case.

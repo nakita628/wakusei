@@ -85,3 +85,25 @@ export const deletePostsPostId = os
   .handler(async ({ input }) => {
     return undefined
   })
+
+export const putPostsPostIdRatings = os
+  .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      query: z.object({ replace: z.stringbool().exactOptional() }).exactOptional(),
+      body: z.array(z.int().min(1)),
+    }),
+  )
+  .output(z.array(z.int()))
+  .handler(async ({ input }) =>
+    input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+  )

@@ -21,7 +21,7 @@ type ProcedureContext = {
  * one: an argument no body can use is not written.
  */
 function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
-  return makeInput(operation, context) === ''
+  return makeInput(operation, context).code === ''
     ? '.handler(async()=>{})'
     : '.handler(async({input})=>{})'
 }
@@ -36,7 +36,7 @@ function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
 /**
  * The route of an operation, as OpenAPI metadata: the builders of oRPC 2 have no `.route`.
  */
-function makeRoute(operation: OperationInfo, prefix: string | undefined) {
+function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetailed: boolean) {
   const parts = [
     `method:${JSON.stringify(operation.method.toUpperCase())}`,
     `path:${JSON.stringify(prefix === undefined ? operation.path : `${prefix}${operation.path}`)}`,
@@ -54,6 +54,7 @@ function makeRoute(operation: OperationInfo, prefix: string | undefined) {
     ...(operation.successDescription === undefined
       ? []
       : [`successDescription:${JSON.stringify(operation.successDescription)}`]),
+    ...(isDetailed ? ['inputStructure:"detailed"'] : []),
   ]
   return `.meta(openapi({${parts.join(',')}}))`
 }
@@ -90,6 +91,11 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * The procedure's input: path and query parameters (coerced from the wire, and split by
  * their `style`, by schema-truth) and the JSON body. A body alone is the input as it is; next to
  * parameters, its properties join theirs in one object.
+ *
+ * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
+ * of `additionalProperties` only) keeps the request in its parts instead, which is oRPC's
+ * `detailed` input structure: `{params:{…},query:{…},body:…}`, each part present when the
+ * operation has it, and `body` required when the request body is.
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const adapter = makeAdapter(context.lib)
@@ -98,24 +104,54 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const parameterFields = (['path', 'query'] as const).flatMap((location) =>
     operation.parameters
       .filter((parameter) => parameter.in === location)
-      .map((parameter) => ({
-        key: parameter.name,
-        code: library.field(
-          parameter.name,
-          adapter.toExpression(
-            makeParameterSchema(parameter),
-            location,
-            makeParameterOptions(parameter),
+      .map((parameter) => {
+        const isRequired = location === 'path' || parameter.required === true
+        return {
+          key: parameter.name,
+          location,
+          isRequired,
+          code: library.field(
+            parameter.name,
+            adapter.toExpression(
+              makeParameterSchema(parameter),
+              location,
+              makeParameterOptions(parameter),
+            ),
+            isRequired,
           ),
-          location === 'path' || parameter.required === true,
-        ),
-      })),
+        }
+      }),
   )
   const body = getJsonSchema(operation.requestBody?.content)
   if (body !== undefined && parameterFields.length === 0) {
-    return `.input(${makeSchemaExpression(body, context)})`
+    return { code: `.input(${makeSchemaExpression(body, context)})`, isDetailed: false }
   }
   const resolved = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
+  if (body !== undefined && resolved?.properties === undefined) {
+    const parts = (
+      [
+        ['path', 'params'],
+        ['query', 'query'],
+      ] as const
+    ).flatMap(([location, key]) => {
+      const fields = parameterFields.filter((field) => field.location === location)
+      return fields.length === 0
+        ? []
+        : [
+            library.field(
+              key,
+              library.object(dedupeFields(fields)),
+              fields.some((field) => field.isRequired),
+            ),
+          ]
+    })
+    const bodyField = library.field(
+      'body',
+      makeSchemaExpression(body, context),
+      operation.requestBody?.required === true,
+    )
+    return { code: `.input(${library.object([...parts, bodyField])})`, isDetailed: true }
+  }
   const bodyFields = Object.entries(resolved?.properties ?? {}).map(([key, property]) => ({
     key,
     code: library.field(
@@ -125,7 +161,10 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     ),
   }))
   const fields = dedupeFields([...parameterFields, ...bodyFields])
-  return fields.length > 0 ? `.input(${library.object(fields)})` : ''
+  return {
+    code: fields.length > 0 ? `.input(${library.object(fields)})` : '',
+    isDetailed: false,
+  }
 }
 
 function makeChain(operation: OperationInfo, context: ProcedureContext) {
@@ -133,7 +172,8 @@ function makeChain(operation: OperationInfo, context: ProcedureContext) {
     operation.output === undefined
       ? ''
       : `.output(${makeSchemaExpression(operation.output, context)})`
-  return `${makeRoute(operation, context.prefix)}${makeInput(operation, context)}${output}`
+  const input = makeInput(operation, context)
+  return `${makeRoute(operation, context.prefix, input.isDetailed)}${input.code}${output}`
 }
 
 /** `@orpc/server` procedures, each with a stub handler for the merge to fill. */

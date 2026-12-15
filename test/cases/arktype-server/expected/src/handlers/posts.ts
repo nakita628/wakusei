@@ -93,3 +93,30 @@ export const deletePostsPostId = os
   .handler(async ({ input }) => {
     return undefined
   })
+
+export const putPostsPostIdRatings = os
+  .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
+  .input(
+    type({
+      params: type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+      }),
+      'query?': type({
+        'replace?': type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) =>
+          /^(?:true|1|yes|on|y|enabled)$/i.test(data),
+        ),
+      }),
+      body: type('number.integer >= 1[]'),
+    }),
+  )
+  .output(type('number.integer[]'))
+  .handler(async ({ input }) =>
+    input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+  )

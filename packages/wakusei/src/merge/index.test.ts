@@ -7,6 +7,16 @@ import {
   procedureNames,
 } from './index.js'
 
+/** `getPets` as the generator writes it, with what its handler takes and its body. */
+function stub(argument: string, handlerBody: string) {
+  return `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async${argument}=>${handlerBody})\n`
+}
+
+/** A `GET` procedure as the generator writes it, with the body of its handler. */
+function procedure(name: string, path: string, body: string) {
+  return `export const ${name}=os.meta(openapi({method:"GET",path:"${path}"})).handler(async()=>{${body}})`
+}
+
 describe('mergeProcedureFile', () => {
   it('should preserve existing handler body', () => {
     const existing = `import {os} from '@orpc/server'
@@ -450,6 +460,100 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
 })
 `)
   })
+
+  it.each([
+    ['a reference to a function', 'myHandler'],
+    ['a function expression', 'async function ({ input }) { return readA(input) }'],
+    ['parameters of its own', 'async ({ input, context }) => { return readA(input, context) }'],
+    ['an expression body after parameters of its own', 'async ({ context }) => readA(context)'],
+    ['a function that is not async', '() => readA()'],
+  ])('keeps a handler that is %s as it is written, on every run', (_, handler) => {
+    const generated =
+      'export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})\n'
+    const first = mergeProcedureFile(generated.replace('async()=>{}', handler), generated)
+    expect(first).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(${handler})\n`,
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it.each([
+    ['an expression', 'readA()'],
+    ['a block', '{ return readA() }'],
+    ['a block with only a comment', '{\n  // not yet\n}'],
+  ])('keeps a body that is %s, under the argument the document asks for', (_, body) => {
+    const existing = `export const getPets = os.meta(openapi({ method: "GET", path: "/pets" })).handler(async () => ${body})\n`
+    expect(mergeProcedureFile(existing, stub('()', '{}'))).toBe(stub('()', body))
+    // The operation gains an input: the handler takes it, and keeps its body.
+    const first = mergeProcedureFile(existing, stub('({input})', '{}'))
+    expect(first).toBe(stub('({input})', body))
+    expect(mergeProcedureFile(first, stub('({input})', '{}'))).toBe(first)
+  })
+
+  it('writes the argument of a stub again, so that it follows the document', () => {
+    const existing =
+      'export const getPets = os.meta(openapi({ method: "GET", path: "/pets" })).handler(async () => {})\n'
+    const generated =
+      'export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({limit:z.number()})).handler(async({input})=>{})\n'
+    expect(mergeProcedureFile(existing, generated)).toBe(generated)
+  })
+})
+
+describe('mergeProcedureFile on paths that spell the same name', () => {
+  const EXISTING = `${procedure('getUsersMyProfile', '/users/my-profile', 'return readA()')}
+
+${procedure('getUsersMyProfile2', '/users/my_profile', 'return readB()')}
+`
+
+  it('keeps the handler of the remaining path when the one that held the name is deleted', () => {
+    expect(
+      mergeProcedureFile(EXISTING, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
+    ).toBe(`${procedure('getUsersMyProfile', '/users/my_profile', 'return readB()')}\n`)
+  })
+
+  it('keeps each handler on its path when a new path takes the name', () => {
+    const existing = `${procedure('getUsersMyProfile', '/users/my_profile', 'return readB()')}\n`
+    const generated = `${procedure('getUsersMyProfile', '/users/my-profile', '')}
+
+${procedure('getUsersMyProfile2', '/users/my_profile', '')}
+`
+    expect(mergeProcedureFile(existing, generated))
+      .toBe(`${procedure('getUsersMyProfile', '/users/my-profile', '')}
+
+${procedure('getUsersMyProfile2', '/users/my_profile', 'return readB()')}
+`)
+  })
+
+  it('reads the route of a formatted file, and the `.route()` of one written for oRPC 1', () => {
+    const existing = `export const getUsersMyProfile = os
+  .route({ method: 'GET', path: '/users/my-profile' })
+  .handler(async () => {
+    return readA()
+  })
+
+export const getUsersMyProfile2 = os
+  .meta(openapi({ 'method': 'get', "path": '/users/my_profile' }))
+  .handler(async () => readB())
+`
+    expect(
+      mergeProcedureFile(existing, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
+    ).toBe(
+      'export const getUsersMyProfile=os.meta(openapi({method:"GET",path:"/users/my_profile"})).handler(async()=>readB())\n',
+    )
+  })
+
+  it('goes by the name when no existing procedure declares the route', () => {
+    // A new prefix moves every route; the names stay.
+    const generated = `${procedure('getUsersMyProfile', '/v2/users/my-profile', '')}
+
+${procedure('getUsersMyProfile2', '/v2/users/my_profile', '')}
+`
+    expect(mergeProcedureFile(EXISTING, generated))
+      .toBe(`${procedure('getUsersMyProfile', '/v2/users/my-profile', 'return readA()')}
+
+${procedure('getUsersMyProfile2', '/v2/users/my_profile', 'return readB()')}
+`)
+  })
 })
 
 describe('procedureNames', () => {
@@ -489,6 +593,18 @@ export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{re
 
 export const getB=os.use(auth).route({method:'GET',path:'/b'}).handler(async({input})=>{return 'b'}).callable()
 `)
+  })
+
+  it('carries a handler to the procedure of its route, whatever the name it had', () => {
+    const existing =
+      "export const getB2=os.route({method:'GET',path:'/b'}).handler(async () => readB())\n" +
+      "export const getB=os.route({method:'GET',path:'/-/b'}).handler(async () => readOther())\n"
+    expect(mergeProcedureBodies(existing, CODE)).toBe(
+      CODE.replace(
+        "path:'/b'}).handler(async({input})=>{})",
+        "path:'/b'}).handler(async({input})=>readB())",
+      ),
+    )
   })
 
   it('keeps a procedure the code already implements', () => {
@@ -564,6 +680,22 @@ describe('isCarriedWhole', () => {
         CODES,
       ),
     ).toBe(true)
+  })
+
+  it('finds an implementation by its route when the name moved', () => {
+    const codes = ["export const getB=os.route({method:'GET',path:'/b'}).handler(readB)\n"]
+    expect(
+      isCarriedWhole(
+        "export const getB2=os.route({method:'GET',path:'/b'}).handler(readB)\n",
+        codes,
+      ),
+    ).toBe(true)
+    expect(
+      isCarriedWhole(
+        "export const getB=os.route({method:'GET',path:'/-/b'}).handler(readA)\n",
+        codes,
+      ),
+    ).toBe(false)
   })
 
   it('is true for stubs, of a procedure the document no longer has too', () => {
