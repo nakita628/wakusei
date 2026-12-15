@@ -5,6 +5,12 @@
     ":separateMultipleMajorReleases",
     "security:openssf-scorecard"
   ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "test/cases/**",
+    "test/overlays/**",
+    "test/__generated__/**"
+  ],
   "timezone": "Asia/Tokyo",
   "schedule": ["* * * * 6"],
   "dependencyDashboardAutoclose": true,
@@ -46,6 +52,12 @@
       "description": "Kept on the release oas-truth's schema-truth uses, with @effect/platform-node-shared overridden to it in pnpm-workspace.yaml; move them together by hand.",
       "matchPackageNames": ["effect", "@effect/**"],
       "groupName": "effect",
+      "automerge": false
+    },
+    {
+      "description": "The oRPC release the generated code is tested and the examples are type-checked against, pinned in test/package.json and examples/*/package.json; move them together by hand.",
+      "matchPackageNames": ["@orpc/**"],
+      "groupName": "orpc",
       "automerge": false
     }
   ]

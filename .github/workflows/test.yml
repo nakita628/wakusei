@@ -41,7 +41,9 @@ jobs:
       # test/ drives the packaged CLI and the Vite plugin from dist, so the package is built first.
       - run: vp run wakusei#build
 
-      - run: vp run --filter ./packages/wakusei test
+      # With coverage: the provider is a dev dependency, and this is what keeps `pnpm coverage`
+      # working after a frozen install.
+      - run: vp run --filter ./packages/wakusei coverage
 
       - run: vp run --filter ./test test
 

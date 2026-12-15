@@ -73,6 +73,24 @@ export const contract = {
         ),
       }),
     ),
+  putPostsPostIdRatings: oc
+    .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        query: z.object({ replace: z.stringbool().exactOptional() }).exactOptional(),
+        body: z.array(z.int().min(1)),
+      }),
+    )
+    .output(z.array(z.int())),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(z.object({ id: z.string() }))

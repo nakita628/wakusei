@@ -2038,6 +2038,15 @@ export type CreatePostSchema = z.infer<typeof CreatePostSchema>
   })
 })
 
+const NO_CONTENT = "{ responses: { '204': { description: No Content } } }"
+
+/** A document with a `GET` operation, answered with no content, on each of `paths`. */
+function spec(paths: readonly string[]) {
+  return `openapi: 3.1.0\ninfo: { title: Profiles, version: '1' }\npaths:\n${paths
+    .map((entry) => `  ${entry}:\n    get: ${NO_CONTENT}\n`)
+    .join('')}`
+}
+
 describe('merge', () => {
   it('keeps a handler implementation across regeneration', async () => {
     await generate({})
@@ -2055,6 +2064,72 @@ describe('merge', () => {
         '.handler(async ({ input }) => {\n    return db.posts.findMany()\n  })',
       ),
     )
+  })
+
+  it('keeps an expression handler and a named handler across regeneration', async () => {
+    fs.writeFileSync(
+      'pets.yaml',
+      `openapi: 3.1.0\ninfo: { title: Pets, version: '1' }\npaths:\n  /pets:\n    get: ${NO_CONTENT}\n    delete: ${NO_CONTENT}\n`,
+    )
+    await generate({ input: 'pets.yaml' })
+    const implemented = read('src/handlers/pets.ts')
+      .replace('.handler(async () => {})', '.handler(async () => readA())')
+      .replace('.handler(async () => {})', '.handler(myHandler)')
+    expect(implemented).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getPets = os
+  .meta(openapi({ method: 'GET', path: '/pets', successStatus: 204 }))
+  .handler(async () => readA())
+
+export const deletePets = os
+  .meta(openapi({ method: 'DELETE', path: '/pets', successStatus: 204 }))
+  .handler(myHandler)
+`)
+    fs.writeFileSync('src/handlers/pets.ts', implemented)
+    await generate({ input: 'pets.yaml' })
+    expect(read('src/handlers/pets.ts')).toBe(implemented)
+  })
+
+  it('keeps the handler of the remaining path when the path that held its name is deleted', async () => {
+    fs.writeFileSync('profiles.yaml', spec(['/users/my-profile', '/users/my_profile']))
+    await generate({ input: 'profiles.yaml' })
+    fs.writeFileSync(
+      'src/handlers/users.ts',
+      read('src/handlers/users.ts')
+        .replace('.handler(async () => {})', '.handler(async () => {\n    return readA()\n  })')
+        .replace('.handler(async () => {})', '.handler(async () => {\n    return readB()\n  })'),
+    )
+    // Both paths in another order: each keeps its name, and its handler.
+    fs.writeFileSync('profiles.yaml', spec(['/users/my_profile', '/users/my-profile']))
+    await generate({ input: 'profiles.yaml' })
+    expect(read('src/handlers/users.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getUsersMyProfile2 = os
+  .meta(openapi({ method: 'GET', path: '/users/my_profile', successStatus: 204 }))
+  .handler(async () => {
+    return readB()
+  })
+
+export const getUsersMyProfile = os
+  .meta(openapi({ method: 'GET', path: '/users/my-profile', successStatus: 204 }))
+  .handler(async () => {
+    return readA()
+  })
+`)
+    // `/users/my_profile` alone takes the name `/users/my-profile` had, not its handler.
+    fs.writeFileSync('profiles.yaml', spec(['/users/my_profile']))
+    await generate({ input: 'profiles.yaml' })
+    expect(read('src/handlers/users.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getUsersMyProfile = os
+  .meta(openapi({ method: 'GET', path: '/users/my_profile', successStatus: 204 }))
+  .handler(async () => {
+    return readB()
+  })
+`)
   })
 
   it('keeps .use(), .callable() and user imports, and settles after one pass', async () => {

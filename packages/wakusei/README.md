@@ -128,6 +128,31 @@ export const getOrpc = os
 export * from './orpc'
 ```
 
+### Procedure Input
+
+Path and query parameters and the JSON request body make up the input of a procedure, in both modes:
+
+- A body alone is the input as it is.
+- Parameters alone are one object, a field per parameter.
+- Parameters next to an object body are one object too: the properties of the body join the parameters.
+- Parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`:
+
+```ts
+export const postPetsId = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/pets/{id}',
+      successStatus: 204,
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(z.object({ params: z.object({ id: z.string() }), body: z.array(z.int()) }))
+  .handler(async ({ input }) => {})
+```
+
+`params` and `query` are there when the operation has them, and `body` is required when the request body is.
+
 ## Examples
 
 [`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.
@@ -278,13 +303,13 @@ export default defineConfig({
 Re-running after updating your OpenAPI spec is safe — your hand-written code is preserved:
 
 - `.use()` middleware chains — kept in their original positions
-- Handler bodies — your implementation logic is kept
+- Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved
 - User-added imports — only generator-managed imports are updated
 
-New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none; the argument is written again on every run, so it follows the document. Deleted routes are removed, and a handler file no route maps to any more is deleted.
+New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none. A handler that takes what a stub takes (`async () =>` or `async ({ input }) =>`) has that argument written again on every run, so it follows the document; any other argument, such as `async ({ input, context }) =>`, is yours and is kept as you wrote it. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 
-Each handler file is named after the first segment of its paths in kebab-case: `/realTimeEvents` and `/realTimeEvents/{id}` go to `real-time-events.ts`, `/user_profiles` to `user-profiles.ts`, a path that starts with a parameter to `root.ts`, and `/index` to `index-resource.ts`, since `index.ts` is the barrel. Only the filename changes; the procedures keep their names (`getRealTimeEvents`). A procedure is named after its method and the words of its path (`getPostsPostId`). Paths that differ only in what is not a word spell the same name, so every such operation after the shortest path gets a number: `/groups/{id}/epics` is `getGroupsIdEpics` and `/groups/{id}/-/epics` is `getGroupsIdEpics2`. An existing file is the file of a resource when its name is the expected one in another case, when it reads as the same resource (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events.ts`, `Index.ts` for `index-resource.ts`), or else when it differs only in case and in characters that are no letter or digit: it is merged into, keeps its name and is not deleted, so files are never renamed. When several existing files hold the procedures of one resource (`userProfiles.ts` and `user_profiles.ts`, written before kebab-case), one is merged into, and what the others implement of those procedures is carried into it: the handler body, the `.use()` middleware, the calls after `.handler()` and the imports they use. A file carried whole is deleted. One that still holds something else (a helper, an implementation the first file has its own of, or code that does not parse) is left as it is, unexported, for you to move by hand.
+Each handler file is named after the first segment of its paths in kebab-case: `/realTimeEvents` and `/realTimeEvents/{id}` go to `real-time-events.ts`, `/user_profiles` to `user-profiles.ts`, a path that starts with a parameter to `root.ts`, and `/index` to `index-resource.ts`, since `index.ts` is the barrel. Only the filename changes; the procedures keep their names (`getRealTimeEvents`). A procedure is named after its method and the words of its path (`getPostsPostId`). Paths that differ only in what is not a word spell the same name, so every such operation after the shortest path gets a number: `/groups/{id}/epics` is `getGroupsIdEpics` and `/groups/{id}/-/epics` is `getGroupsIdEpics2`. A handler stays with its route, not with its name: an existing procedure is first the one that declares the same method and path, so when the document loses `/groups/{id}/epics` and `/groups/{id}/-/epics` takes the name `getGroupsIdEpics`, it keeps the handler written for it. The handlers of a contract declare no route and are found by name. An existing file is the file of a resource when its name is the expected one in another case, when it reads as the same resource (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events.ts`, `Index.ts` for `index-resource.ts`), or else when it differs only in case and in characters that are no letter or digit: it is merged into, keeps its name and is not deleted, so files are never renamed. When several existing files hold the procedures of one resource (`userProfiles.ts` and `user_profiles.ts`, written before kebab-case), one is merged into, and what the others implement of those procedures is carried into it: the handler, the `.use()` middleware, the calls after `.handler()` and the imports they use. A file carried whole is deleted. One that still holds something else (a helper, an implementation the first file has its own of, or code that does not parse) is left as it is, unexported, for you to move by hand.
 
 ## Full Config Reference
 

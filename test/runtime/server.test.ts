@@ -88,6 +88,35 @@ describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template']
     expect(await request('DELETE', '/posts/3')).toStrictEqual({ status: 204, body: undefined })
   })
 
+  it('validates an array body next to a path and a query parameter', async () => {
+    const request = await makeRequest(name)
+    expect(await request('PUT', '/posts/7/ratings', [1, 2])).toStrictEqual({
+      status: 200,
+      body: [7, 1, 2],
+    })
+    expect(await request('PUT', '/posts/7/ratings?replace=true', [1, 2])).toStrictEqual({
+      status: 200,
+      body: [1, 2],
+    })
+    // A missing body, an element that is no rating, and a path parameter that is no id.
+    expect(await request('PUT', '/posts/7/ratings')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('PUT', '/posts/7/ratings', [1, 'two'])).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('PUT', '/posts/7/ratings', { 0: 1 })).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('PUT', '/posts/0/ratings', [1])).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
+
   it('resolves a colliding schema name, a self-cycle and a webhook', async () => {
     const request = await makeRequest(name)
     expect(await request('GET', '/users/abc')).toStrictEqual({ status: 200, body: { id: 'abc' } })
