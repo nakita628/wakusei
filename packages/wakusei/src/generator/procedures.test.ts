@@ -1054,9 +1054,7 @@ describe('makeContractImplementations', () => {
 })
 
 describe('makeImplementerModule', () => {
-  it('exports the implementer of the contract, saying how the handler files are loaded there', () => {
-    expect(makeImplementerModule()).toBe(
-      '// The handler files import `os` from this module: load them here with `import()`, as a\n// static import would run them before `os` is defined.\nexport const os=implement(contract)',
-    )
+  it('exports the implementer of the contract alone', () => {
+    expect(makeImplementerModule()).toBe('export const os=implement(contract)')
   })
 })
