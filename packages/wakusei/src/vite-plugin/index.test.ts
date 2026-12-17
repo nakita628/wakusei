@@ -269,10 +269,7 @@ components:`,
       handler,
       fs
         .readFileSync(handler, 'utf8')
-        .replace(
-          ".handler(async () => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
-          '.handler(async () => {\n  return []\n})',
-        ),
+        .replace('.handler(async () => {})', '.handler(async () => {\n  return []\n})'),
     )
 
     for (const onChange of watcherCallbacks) onChange('change', path.resolve('openapi.yaml'))

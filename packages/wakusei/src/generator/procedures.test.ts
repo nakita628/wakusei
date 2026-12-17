@@ -219,11 +219,11 @@ describe('makeOperations on paths that spell the same name', () => {
 describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
-      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{})',
+      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{})',
+      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{})',
+      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{})',
     ])
   })
 
@@ -251,7 +251,7 @@ describe('makeServerProcedures', () => {
       },
     } as never)
     expect(makeServerProcedures(styled, context)).toBe(
-      "export const getItems=os.meta(openapi({method:\"GET\",path:\"/items\"})).input(z.object({ids:z.preprocess((val)=>{if(typeof val!=='string')return val;const text=val;return (text===''?[]:text.split(\",\"))},z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())))).exactOptional(),q:z.preprocess((val)=>(val===''?undefined:val),z.string()).exactOptional(),tag:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})",
+      "export const getItems=os.meta(openapi({method:\"GET\",path:\"/items\"})).input(z.object({ids:z.preprocess((val)=>{if(typeof val!=='string')return val;const text=val;return (text===''?[]:text.split(\",\"))},z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())))).exactOptional(),q:z.preprocess((val)=>(val===''?undefined:val),z.string()).exactOptional(),tag:z.string().exactOptional()})).handler(async({input})=>{})",
     )
   })
 })
@@ -306,7 +306,7 @@ describe('a body that has no properties, next to parameters', () => {
       content: json({ type: 'array', items: { type: 'integer' } }),
     })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())})).handler(async({input})=>{})`,
     )
     expect(makeContract(ops, ctx)).toBe(
       'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())}))} as const',
@@ -328,7 +328,7 @@ describe('a body that has no properties, next to parameters', () => {
   ])('keeps a body that is %s, optional when the request body is', (_, schema, expression) => {
     const { operations: ops, context: ctx } = make({ content: json(schema) })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{})`,
     )
   })
 
@@ -336,11 +336,11 @@ describe('a body that has no properties, next to parameters', () => {
     const requestBody = { content: json({ type: 'string' }) }
     const valibot = make(requestBody, 'valibot')
     expect(makeServerProcedures(valibot.operations, valibot.context)).toBe(
-      `export const postPetsId=${ROUTE}.input(v.object({params:v.object({id:v.string()}),query:v.optional(v.object({tag:v.optional(v.string())})),body:v.optional(v.string())})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=${ROUTE}.input(v.object({params:v.object({id:v.string()}),query:v.optional(v.object({tag:v.optional(v.string())})),body:v.optional(v.string())})).handler(async({input})=>{})`,
     )
     const arktype = make(requestBody, 'arktype')
     expect(makeServerProcedures(arktype.operations, arktype.context)).toBe(
-      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{})`,
     )
   })
 
@@ -354,7 +354,7 @@ describe('a body that has no properties, next to parameters', () => {
       },
     )
     expect(makeServerProcedures(ops, ctx)).toBe(
-      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),name:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),name:z.string().exactOptional()})).handler(async({input})=>{})',
     )
   })
 })
@@ -384,7 +384,7 @@ describe('the JSON media type of a body or a response', () => {
   ])('reads a body of %s as application/json, in both modes', (mediaType) => {
     const ops = make({ required: true, content: { [mediaType]: { schema: NEW_PET } } })
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const postPets=os.${ROUTE}${INPUT}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPets=os.${ROUTE}${INPUT}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, context)).toBe(
       `export const contract={postPets:oc.${ROUTE}${INPUT}} as const`,
@@ -480,7 +480,7 @@ describe('a reference inside an inline schema, to one of two names that collide'
       responses: { '204': { description: 'No Content' } },
     })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=os.${ROUTE}.input(z.object({id:z.string(),owners:z.array(${identifier}).exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=os.${ROUTE}.input(z.object({id:z.string(),owners:z.array(${identifier}).exactOptional()})).handler(async({input})=>{})`,
     )
     expect(makeContract(ops, ctx)).toBe(
       `export const contract={postPetsId:oc.${ROUTE}.input(z.object({id:z.string(),owners:z.array(${identifier}).exactOptional()}))} as const`,
@@ -517,7 +517,7 @@ describe('a $ref with keywords beside it', () => {
     )
     const chain = `meta(openapi({method:"POST",path:"/pets/{id}"})).input(${REQUIRED_NAME}).output(${REQUIRED_NAME})`
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=os.${chain}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, ctx)).toBe(`export const contract={postPetsId:oc.${chain}} as const`)
   })
@@ -593,7 +593,7 @@ describe('an object body whose properties are checked together, next to paramete
       'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success),z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success)]))'
     const input = `.input(z.object({params:z.object({id:z.string()}),body:${body}}))`
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=os.${ROUTE}${input}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postPetsId=os.${ROUTE}${input}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, ctx)).toBe(
       `export const contract={postPetsId:oc.${ROUTE}${input}} as const`,
@@ -657,7 +657,7 @@ describe('parameters the compact input would lose', () => {
     const chain =
       'meta(openapi({method:"POST",path:"/jobs",inputStructure:"detailed"})).input(z.object({query:z.object({mode:z.string()}),body:z.object({name:z.string()})}))'
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const postJobs=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postJobs=os.${chain}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, context)).toBe(`export const contract={postJobs:oc.${chain}} as const`)
   })
@@ -762,7 +762,7 @@ describe('header parameters and form bodies', () => {
     })
     const chain = `meta(openapi({method:"POST",path:"/avatars",successDescription:"Stored",inputStructure:"detailed"})).input(z.object({headers:z.object({"x-tenant-id":z.string()}),body:z.object({file:z.file(),caption:z.string().exactOptional()})})).output(z.object({size:z.int()}))`
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const postAvatars=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const postAvatars=os.${chain}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, context)).toBe(
       `export const contract={postAvatars:oc.${chain}} as const`,
@@ -879,7 +879,7 @@ describe('several 2xx responses, or one with a required header', () => {
     const chain =
       'meta(openapi({method:"PUT",path:"/planets/{id}",outputStructure:"detailed"})).input(z.object({id:z.string()})).output(z.union([z.object({status:z.literal(200).meta({description:"Updated"}),body:PetSchema}),z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string()}),body:PetSchema})]))'
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const putPlanetsId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const putPlanetsId=os.${chain}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, context)).toBe(
       `export const contract={putPlanetsId:oc.${chain}} as const`,
@@ -976,7 +976,7 @@ describe('the operationId of an operation', () => {
     const chain =
       'meta(openapi({method:"GET",path:"/items",operationId:"listItems",tags:["items"],successDescription:"Items"})).output(z.array(z.string()))'
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const getItems=os.${chain}.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const getItems=os.${chain}.handler(async()=>{})`,
     )
     expect(makeContract(ops, context)).toBe(`export const contract={getItems:oc.${chain}} as const`)
   })
@@ -1005,7 +1005,7 @@ describe('a HEAD operation', () => {
     const chain =
       'meta(openapi({method:"HEAD",path:"/files/{id}",successDescription:"The headers of the file"})).input(z.object({id:z.string(),version:z.string().exactOptional()}))'
     expect(makeServerProcedures(ops, context)).toBe(
-      `export const headFilesId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+      `export const headFilesId=os.${chain}.handler(async({input})=>{})`,
     )
     expect(makeContract(ops, context)).toBe(
       `export const contract={headFilesId:oc.${chain}} as const`,
@@ -1042,13 +1042,13 @@ describe('makeContract', () => {
 describe('makeContractImplementations', () => {
   it('implements the contract with one stub per procedure, which takes `input` only when there is one', () => {
     expect(makeContractImplementations(operations.slice(0, 2), context)).toBe(
-      "const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})",
+      'const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{})',
     )
   })
 
   it('starts the stubs from the os they import when they share one', () => {
     expect(makeContractImplementations(operations.slice(0, 1), context, true)).toBe(
-      "export const get=os.get.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})",
+      'export const get=os.get.handler(async()=>{})',
     )
   })
 })

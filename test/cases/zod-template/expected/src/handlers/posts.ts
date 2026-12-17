@@ -1,4 +1,3 @@
-import { ORPCError } from '@orpc/server'
 import { os } from '..'
 
 export const getPosts = os.getPosts.handler(async ({ input }) => {
@@ -19,9 +18,7 @@ export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
   }
 })
 
-export const headPostsPostId = os.headPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const headPostsPostId = os.headPostsPostId.handler(async ({ input }) => {})
 
 export const putPostsPostId = os.putPostsPostId.handler(async ({ input }) => {
   return { id: input.postId, title: input.title ?? 'untitled', status: 'draft' }

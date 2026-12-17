@@ -1,4 +1,4 @@
-import { os, ORPCError } from '@orpc/server'
+import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 
@@ -29,5 +29,5 @@ export const postSubscriptions = os
   )
   .output(v.object({ email: v.string(), weekly: v.boolean() }))
   .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
+    return { email: input.email, weekly: input.weekly ?? false }
   })

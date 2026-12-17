@@ -3,6 +3,11 @@ import { contract } from '../../api'
 
 const os = implement(contract)
 
+function findUser(id: string) {
+  if (id === 'missing') throw new ORPCError('NOT_FOUND')
+  return { id }
+}
+
 export const getUsersId = os.getUsersId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return findUser(input.id)
 })

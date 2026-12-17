@@ -241,10 +241,11 @@ function argumentsSpan(call: CallExpression | undefined) {
 
 /**
  * The bodies of a stub as the generator writes them, read without whitespace and `;` and
- * with `'` for `"`: one that throws `NOT_IMPLEMENTED`, and the empty block of earlier versions.
+ * with `'` for `"`: the empty block, and one that throws `NOT_IMPLEMENTED`, as earlier
+ * versions wrote it.
  */
 const STUB_BODIES: ReadonlySet<string> = new Set(
-  ['{ throw new ORPCError("NOT_IMPLEMENTED") }', '{}'].map((body) => body.replaceAll(' ', '')),
+  ['{}', '{ throw new ORPCError("NOT_IMPLEMENTED") }'].map((body) => body.replaceAll(' ', '')),
 )
 
 /**
@@ -1150,7 +1151,8 @@ export function mergeProcedureBodies(
         }${text.slice(decl.end)}`,
       inserted,
     )
-  // A stub that took a handler no longer reads the `ORPCError` it threw.
+  // What only the procedures the carried ones took the place of read goes with them: the
+  // generated `os`, say, once the procedure starts from a builder of the user's.
   return { code: pruneImports(parse(joined), managed), conflicts, carried }
 }
 

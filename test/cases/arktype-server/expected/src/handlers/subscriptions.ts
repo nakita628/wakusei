@@ -1,4 +1,4 @@
-import { os, ORPCError } from '@orpc/server'
+import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
 
@@ -21,5 +21,5 @@ export const postSubscriptions = os
   )
   .output(type({ email: 'string', weekly: 'boolean' }))
   .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
+    return { email: input.email, weekly: input.weekly ?? false }
   })

@@ -1,4 +1,4 @@
-import { os, ORPCError } from '@orpc/server'
+import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import { CreatePostSchema, LikesSchema, PostSchema, PostStatusSchema } from '../components'
@@ -72,9 +72,7 @@ export const headPostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const putPostsPostId = os
   .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))

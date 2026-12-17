@@ -23,13 +23,12 @@ type ProcedureContext = {
 }
 
 /**
- * The stub of a handler, for the merge to fill. It takes `input` only when the operation has
- * one: an argument no body can use is not written. Its body throws `NOT_IMPLEMENTED`: it fits
- * any output, and a request answers 501 until the handler is written.
+ * The stub of a handler, for the merge to fill: an empty body, for the user to write. It takes
+ * `input` only when the operation has one: an argument no body can use is not written.
  */
 function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
   const head = makeInput(operation, context).code === '' ? 'async()=>' : 'async({input})=>'
-  return `.handler(${head}{throw new ORPCError('NOT_IMPLEMENTED')})`
+  return `.handler(${head}{})`
 }
 
 /**

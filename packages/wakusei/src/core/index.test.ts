@@ -145,7 +145,7 @@ components:
         type: integer
 `
 
-const ZOD_HANDLERS = `import { os, ORPCError } from '@orpc/server'
+const ZOD_HANDLERS = `import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -166,17 +166,13 @@ export const getPosts = os
     }),
   )
   .output(z.array(PostSchema))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const getPostsPostId = os
   .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
@@ -190,9 +186,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -212,9 +206,7 @@ export const deletePostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `
 
 const cwd = process.cwd()
@@ -231,9 +223,6 @@ afterEach(() => {
   process.chdir(cwd)
   fs.rmSync(dir, { recursive: true, force: true })
 })
-
-/** The body of a stub the generator writes, after its first line. */
-const STUB = "  throw new ORPCError('NOT_IMPLEMENTED')\n})"
 
 async function generate(config: { readonly [k: string]: unknown }) {
   const parsed = await Effect.runPromise(
@@ -278,7 +267,7 @@ export type CreatePostSchema = z.infer<typeof CreatePostSchema>
 
   it('writes valibot handlers', async () => {
     await generate({ schema: 'valibot' })
-    expect(read('src/handlers/posts.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/posts.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -302,17 +291,13 @@ export const getPosts = os
     }),
   )
   .output(v.array(PostSchema))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const getPostsPostId = os
   .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
@@ -330,9 +315,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -356,15 +339,13 @@ export const deletePostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
   })
 
   it('writes arktype handlers, marking an optional parameter in its key', async () => {
     await generate({ schema: 'arktype' })
-    expect(read('src/handlers/posts.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/posts.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -384,17 +365,13 @@ export const getPosts = os
     }),
   )
   .output(type(PostSchema).array())
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const getPostsPostId = os
   .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
@@ -411,9 +388,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -436,9 +411,7 @@ export const deletePostsPostId = os
         .to('number.integer >= 1'),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
   })
 
@@ -516,15 +489,12 @@ paths:
     expect(read('src/handlers/index.ts')).toBe(
       "export * from './real-time-events'\nexport * from './user-api-keys'\nexport * from './user-profiles'\n",
     )
-    expect(read('src/handlers/real-time-events.ts'))
-      .toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/real-time-events.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
 export const getRealTimeEvents = os
   .meta(openapi({ method: 'GET', path: '/realTimeEvents' }))
-  .handler(async () => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async () => {})
 `)
   })
 
@@ -533,7 +503,7 @@ export const getRealTimeEvents = os
     fs.writeFileSync(
       'src/handlers/real-time-events.ts',
       read('src/handlers/real-time-events.ts').replace(
-        "async () => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  }",
+        'async () => {}',
         'async () => {\n    return []\n  }',
       ),
     )
@@ -650,19 +620,15 @@ export * from './ユーザー'
       'user-api-keys.ts',
       'user-profiles.ts',
     ])
-    expect(read('src/handlers/ab_c.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/ab_c.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
-export const getAbC = os.meta(openapi({ method: 'GET', path: '/ab_c' })).handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getAbC = os.meta(openapi({ method: 'GET', path: '/ab_c' })).handler(async () => {})
 `)
-    expect(read('src/handlers/a_bc.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/a_bc.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
-export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler(async () => {})
 `)
     expect(read('src/handlers/real_time_events.ts')).toBe("export const helper = 'kept'\n")
     const barrel = read('src/handlers/index.ts').split('\n').filter(Boolean)
@@ -698,23 +664,19 @@ export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler
       'user-api-keys.ts',
       'user-profiles.ts',
     ])
-    expect(read('src/handlers/ABC.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/ABC.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
 export const helper = 'kept ABC'
 
-export const getABC = os.meta(openapi({ method: 'GET', path: '/ABC' })).handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getABC = os.meta(openapi({ method: 'GET', path: '/ABC' })).handler(async () => {})
 `)
-    expect(read('src/handlers/Index.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('src/handlers/Index.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
 export const helper2 = 'kept Index'
 
-export const getIndex = os.meta(openapi({ method: 'GET', path: '/Index' })).handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getIndex = os.meta(openapi({ method: 'GET', path: '/Index' })).handler(async () => {})
 `)
   })
 
@@ -810,8 +772,7 @@ export const getUserProfilesId = os
         'user-api-keys.ts',
         'userProfiles.ts',
       ])
-      expect(read('src/handlers/userProfiles.ts'))
-        .toBe(`import { os, ORPCError } from '@orpc/server'
+      expect(read('src/handlers/userProfiles.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import { db } from '../db'
@@ -825,9 +786,7 @@ export const getUserProfiles = os
 export const getUserProfilesId = os
   .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
   .input(z.object({ id: z.string() }))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
     })
 
@@ -1049,7 +1008,7 @@ export const getUserProfilesId = os
             "import { os } from '..'\nimport { db } from '../db'\n",
           )
           .replace(
-            "\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
+            '\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {})',
             '\n\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  return db.find(input.id)\n})',
           ),
       )
@@ -1066,12 +1025,9 @@ export const getUserProfilesId = os
       'user-api-keys.ts',
       'user-profiles.ts',
     ])
-    expect(read('src/handlers/RealTime_Events.ts')).toBe(`import { ORPCError } from '@orpc/server'
-import { os } from '..'
+    expect(read('src/handlers/RealTime_Events.ts')).toBe(`import { os } from '..'
 
-export const getRealTimeEvents = os.getRealTimeEvents.handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getRealTimeEvents = os.getRealTimeEvents.handler(async () => {})
 `)
   })
 })
@@ -1249,21 +1205,12 @@ import { contract } from './contract'
 // static import would run them before \`os\` is defined.
 export const os = implement(contract)
 `)
-    expect(read('src/handlers/posts.ts')).toBe(`import { ORPCError } from '@orpc/server'
-import { os } from '..'
+    expect(read('src/handlers/posts.ts')).toBe(`import { os } from '..'
 
-export const getPosts = os.getPosts.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
-export const postPosts = os.postPosts.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
-export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
-export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getPosts = os.getPosts.handler(async ({ input }) => {})
+export const postPosts = os.postPosts.handler(async ({ input }) => {})
+export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {})
+export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {})
 `)
     expect(read('src/handlers/index.ts')).toBe("export * from './posts'\n")
   })
@@ -1272,7 +1219,7 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
     await generate({ mode: 'contract', template: {}, client: {}, pathAlias: '@/' })
     expect([
       read('src/index.ts').split('\n')[1],
-      read('src/handlers/posts.ts').split('\n')[1],
+      read('src/handlers/posts.ts').split('\n')[0],
       read('src/lib/client.ts').split('\n')[4],
     ]).toStrictEqual([
       "import { contract } from '@/contract'",
@@ -1294,13 +1241,13 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
           "import { contract, type Contract } from '../contract'",
         )
         .replace(
-          "export const getPosts = os.getPosts.handler(async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
+          'export const getPosts = os.getPosts.handler(async ({ input }) => {})',
           "export const getPosts = os.getPosts.handler(async ({ input }): Promise<Contract['getPosts']> => {\n  return []\n})",
         ),
     )
     await generate({ mode: 'contract', template: {}, pathAlias: '@/' })
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 8)).toStrictEqual([
-      "import { implement, ORPCError } from '@orpc/server'",
+      "import { implement } from '@orpc/server'",
       "import { contract } from '@/contract'",
       "import { type Contract } from '../contract'",
       '',
@@ -1319,7 +1266,7 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
       'controllers/posts.ts',
       'index.ts',
     ])
-    expect(read('src/controllers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
+    expect(read('src/controllers/posts.ts').split('\n')[0]).toBe("import { os } from '..'")
   })
 
   it('leaves src/index.ts to the user once written: their code stays beside the os the stubs import', async () => {
@@ -1342,9 +1289,9 @@ if (import.meta.main) {
     await generate({ mode: 'contract', template: {} })
     expect(read('src/index.ts')).toBe(mine)
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 3)).toStrictEqual([
-      "import { ORPCError } from '@orpc/server'",
       "import { os } from '..'",
       '',
+      'export const getPosts = os.getPosts.handler(async ({ input }) => {})',
     ])
   })
 
@@ -1355,7 +1302,7 @@ if (import.meta.main) {
     await generate({ mode: 'contract', template: {} })
     expect(read('src/index.ts')).toBe(mine)
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
-      "import { implement, ORPCError } from '@orpc/server'",
+      "import { implement } from '@orpc/server'",
       "import { contract } from '../contract'",
       '',
       'const os = implement(contract)',
@@ -1368,7 +1315,7 @@ if (import.meta.main) {
     fs.writeFileSync('src/index.ts', "export { os } from './orpc'\n")
     await generate({ mode: 'contract', template: {} })
     expect(read('src/index.ts')).toBe("export { os } from './orpc'\n")
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
+    expect(read('src/handlers/posts.ts').split('\n')[0]).toBe("import { os } from '..'")
   })
 
   it('shares no implementer while src/index.ts does not parse, and leaves it as it is', async () => {
@@ -1387,7 +1334,7 @@ if (import.meta.main) {
     fs.writeFileSync(
       'src/handlers/posts.ts',
       read('src/handlers/posts.ts').replace(
-        `export const getPosts = os.getPosts.handler(async ({ input }) => {\n${STUB}`,
+        'export const getPosts = os.getPosts.handler(async ({ input }) => {})',
         'export const getPosts = os.getPosts.handler(async ({ input }) => {\n  return []\n})',
       ),
     )
@@ -1397,14 +1344,14 @@ if (import.meta.main) {
     )
     await generate({ mode: 'contract', template: {} })
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 8)).toStrictEqual([
-      "import { ORPCError } from '@orpc/server'",
       "import { os } from '..'",
       '',
       'export const getPosts = os.getPosts.handler(async ({ input }) => {',
       '  return []',
       '})',
       '',
-      'export const postPosts = os.postPosts.handler(async ({ input }) => {',
+      'export const postPosts = os.postPosts.handler(async ({ input }) => {})',
+      '',
     ])
   })
 
@@ -1423,7 +1370,7 @@ if (import.meta.main) {
     await generate({ mode: 'contract', template: {} })
     expect(read('src/index.ts').split('\n').at(-2)).toBe('export const os = implement(contract)')
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
-      "import { ORPCError, implement } from '@orpc/server'",
+      "import { implement } from '@orpc/server'",
       "import { contract } from '../contract'",
       '',
       'const os = implement(contract).$context<{ user: string }>()',
@@ -1435,7 +1382,7 @@ if (import.meta.main) {
     await generate({ mode: 'contract', output: 'api', template: { output: '.' } })
     expect(fs.existsSync('index.ts')).toBe(false)
     expect(read('api/posts.ts').split('\n').slice(0, 4)).toStrictEqual([
-      "import { implement, ORPCError } from '@orpc/server'",
+      "import { implement } from '@orpc/server'",
       "import { contract } from './src/contract'",
       '',
       'const os = implement(contract)',
@@ -1455,29 +1402,22 @@ if (import.meta.main) {
     fs.writeFileSync(
       'src/handlers/posts.ts',
       read('src/handlers/posts.ts').replace(
-        "export const getPosts = os.getPosts.handler(async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
+        'export const getPosts = os.getPosts.handler(async ({ input }) => {})',
         'export const getPosts = os.getPosts.use(auth).handler(async ({ input }) => {\n  return []\n})',
       ),
     )
     await generate({ mode: 'contract', template: {} })
-    expect(read('src/handlers/posts.ts')).toBe(`import { ORPCError } from '@orpc/server'
-import { os } from '..'
+    expect(read('src/handlers/posts.ts')).toBe(`import { os } from '..'
 
 export const getPosts = os.getPosts.use(auth).handler(async ({ input }) => {
   return []
 })
 
-export const postPosts = os.postPosts.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const postPosts = os.postPosts.handler(async ({ input }) => {})
 
-export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {})
 
-export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {})
 `)
   })
 })
@@ -1889,7 +1829,7 @@ export const contract = {
 } as const
 `)
     await generate({ mode: 'server', readonly: true, output: 'server' })
-    expect(read('server/src/handlers/posts.ts')).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read('server/src/handlers/posts.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -1910,17 +1850,13 @@ export const getPosts = os
     }),
   )
   .output(z.array(PostSchema))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const getPostsPostId = os
   .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
@@ -1934,9 +1870,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -1956,9 +1890,7 @@ export const deletePostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
   })
 })
@@ -1977,11 +1909,11 @@ describe('a server written for oRPC 1', () => {
           "export const postPosts = os\n  .use(auth)\n  .route({ method: 'POST', path: '/posts', successStatus: 201 })",
         )
         .replace(
-          /(export const postPosts[\s\S]*?\.handler\(async \(\{ input \}\) => \{)\n {4}throw new ORPCError\('NOT_IMPLEMENTED'\)\n {2}\}/u,
-          '$1\n    return { id: 1, title: input.title }\n  }',
+          /(export const postPosts[\s\S]*?\.handler\(async \(\{ input \}\) => )\{\}/u,
+          '$1{\n    return { id: 1, title: input.title }\n  }',
         ),
     )
-    expect(read(file)).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(read(file)).toBe(`import { os } from '@orpc/server'
 import { auth } from '../auth'
 import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -2002,9 +1934,7 @@ export const getPosts = os
     }),
   )
   .output(z.array(PostSchema))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .use(auth)
@@ -2027,9 +1957,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -2049,13 +1977,11 @@ export const deletePostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
     await generate({ mode: 'server' })
     const merged = read(file)
-    expect(merged).toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(merged).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
@@ -2077,9 +2003,7 @@ export const getPosts = os
     }),
   )
   .output(z.array(PostSchema))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const postPosts = os
   .use(auth)
@@ -2102,9 +2026,7 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 
 export const deletePostsPostId = os
   .meta(
@@ -2124,9 +2046,7 @@ export const deletePostsPostId = os
       ),
     }),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 `)
     await generate({ mode: 'server' })
     expect(read(file)).toBe(merged)
@@ -2177,12 +2097,10 @@ describe('single-file output', () => {
       'api/index.ts',
     ])
     expect(read('src/api/index.ts').split('\n')[1]).toBe("import { contract } from './contract'")
-    expect(read('src/api/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
-      "import { ORPCError } from '@orpc/server'",
+    expect(read('src/api/handlers/posts.ts').split('\n').slice(0, 3)).toStrictEqual([
       "import { os } from '..'",
       '',
-      'export const getPosts = os.getPosts.handler(async ({ input }) => {',
-      "  throw new ORPCError('NOT_IMPLEMENTED')",
+      'export const getPosts = os.getPosts.handler(async ({ input }) => {})',
     ])
     expect(read('src/api/handlers/index.ts')).toBe("export * from './posts'\n")
   })
@@ -2190,7 +2108,7 @@ describe('single-file output', () => {
   it('writes the handler stubs of a single file to src/handlers by default', async () => {
     await generate({ mode: 'contract', output: 'api.ts', template: {} })
     expect(read('src/index.ts').split('\n')[1]).toBe("import { contract } from '../api'")
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
+    expect(read('src/handlers/posts.ts').split('\n')[0]).toBe("import { os } from '..'")
   })
 
   it('imports a single file into src/index.ts under pathAlias', async () => {
@@ -2202,7 +2120,7 @@ describe('single-file output', () => {
     await generate({ mode: 'contract', output: 'src/index.ts', template: {} })
     expect(read('src/index.ts').split('\n').at(-2)).toBe('} as const')
     expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
-      "import { implement, ORPCError } from '@orpc/server'",
+      "import { implement } from '@orpc/server'",
       "import { contract } from '..'",
       '',
       'const os = implement(contract)',
@@ -2214,7 +2132,7 @@ describe('single-file output', () => {
     await generate({ output: 'src/api.ts' })
     const lines = read('src/api.ts').split('\n')
     expect(lines.slice(0, 3)).toStrictEqual([
-      "import { os, ORPCError } from '@orpc/server'",
+      "import { os } from '@orpc/server'",
       "import { openapi } from '@orpc/openapi'",
       "import * as z from 'zod'",
     ])
@@ -2565,19 +2483,61 @@ function spec(paths: readonly string[]) {
 }
 
 describe('merge', () => {
+  it('writes the stubs of an earlier version, which throw NOT_IMPLEMENTED, again as empty ones', async () => {
+    await generate({})
+    const generated = read('src/handlers/posts.ts')
+    fs.writeFileSync(
+      'src/handlers/posts.ts',
+      generated
+        .replace(
+          "import { os } from '@orpc/server'",
+          "import { os, ORPCError } from '@orpc/server'",
+        )
+        .replaceAll(
+          'async ({ input }) => {}',
+          "async ({ input }) => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  }",
+        ),
+    )
+    await generate({})
+    expect(read('src/handlers/posts.ts')).toBe(generated)
+  })
+
+  it('writes the template stubs of an earlier version, which throw NOT_IMPLEMENTED, again as empty ones', async () => {
+    await generate({ mode: 'contract', template: {} })
+    const generated = read('src/handlers/posts.ts')
+    fs.writeFileSync(
+      'src/handlers/posts.ts',
+      `import { ORPCError } from '@orpc/server'\n${generated.replaceAll(
+        'async ({ input }) => {}',
+        "async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n}",
+      )}`,
+    )
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/handlers/posts.ts')).toBe(`import { os } from '..'
+
+export const getPosts = os.getPosts.handler(async ({ input }) => {})
+
+export const postPosts = os.postPosts.handler(async ({ input }) => {})
+
+export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {})
+
+export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {})
+`)
+  })
+
   it('keeps a handler implementation across regeneration', async () => {
     await generate({})
     fs.writeFileSync(
       'src/handlers/posts.ts',
       read('src/handlers/posts.ts').replace(
-        ".handler(async ({ input }) => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
+        '.handler(async ({ input }) => {})',
         '.handler(async ({ input }) => { return db.posts.findMany() })',
       ),
     )
     await generate({})
     expect(read('src/handlers/posts.ts')).toBe(
       ZOD_HANDLERS.replace(
-        ".handler(async ({ input }) => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
+        '.handler(async ({ input }) => {})',
         '.handler(async ({ input }) => {\n    return db.posts.findMany()\n  })',
       ),
     )
@@ -2590,15 +2550,9 @@ describe('merge', () => {
     )
     await generate({ input: 'pets.yaml' })
     const implemented = read('src/handlers/pets.ts')
-      .replace(
-        ".handler(async () => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
-        '.handler(async () => readA())',
-      )
-      .replace(
-        ".handler(async () => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
-        '.handler(myHandler)',
-      )
-    expect(implemented).toBe(`import { os, ORPCError } from '@orpc/server'
+      .replace('.handler(async () => {})', '.handler(async () => readA())')
+      .replace('.handler(async () => {})', '.handler(myHandler)')
+    expect(implemented).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
 export const getPets = os
@@ -2611,10 +2565,7 @@ export const deletePets = os
 `)
     fs.writeFileSync('src/handlers/pets.ts', implemented)
     await generate({ input: 'pets.yaml' })
-    // Once no stub is left, nothing reads the `ORPCError` a stub threw.
-    expect(read('src/handlers/pets.ts')).toBe(
-      implemented.replace('import { os, ORPCError }', 'import { os }'),
-    )
+    expect(read('src/handlers/pets.ts')).toBe(implemented)
   })
 
   it('keeps the handler of the remaining path when the path that held its name is deleted', async () => {
@@ -2623,14 +2574,8 @@ export const deletePets = os
     fs.writeFileSync(
       'src/handlers/users.ts',
       read('src/handlers/users.ts')
-        .replace(
-          ".handler(async () => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
-          '.handler(async () => {\n    return readA()\n  })',
-        )
-        .replace(
-          ".handler(async () => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })",
-          '.handler(async () => {\n    return readB()\n  })',
-        ),
+        .replace('.handler(async () => {})', '.handler(async () => {\n    return readA()\n  })')
+        .replace('.handler(async () => {})', '.handler(async () => {\n    return readB()\n  })'),
     )
     // Both paths in another order: each keeps its name, and its handler.
     fs.writeFileSync('profiles.yaml', spec(['/users/my_profile', '/users/my-profile']))
@@ -2674,14 +2619,14 @@ export const getUsersMyProfile = os
           "export const getPosts = os\n  .use(authMiddleware)\n  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))",
         )
         .replace(
-          "  .handler(async ({ input }) => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })\n\nexport const postPosts",
+          '  .handler(async ({ input }) => {})\n\nexport const postPosts',
           '  .handler(async ({ input }) => {\n    return []\n  })\n  .callable()\n\nexport const postPosts',
         )}`,
     )
     await generate({})
     const second = read('src/handlers/posts.ts')
     expect(second.split('\n').slice(0, 28)).toStrictEqual([
-      "import { os, ORPCError } from '@orpc/server'",
+      "import { os } from '@orpc/server'",
       "import { openapi } from '@orpc/openapi'",
       "import * as z from 'zod'",
       "import { CreatePostSchema, PostSchema } from '../components'",
@@ -2763,7 +2708,7 @@ components:
       client: { baseUrl: '/' },
     })
     expect(read('src/index.ts').split('\n')[1]).toBe("import { contract } from '@/contract.js'")
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '../index.js'")
+    expect(read('src/handlers/posts.ts').split('\n')[0]).toBe("import { os } from '../index.js'")
     expect(read('src/handlers/index.ts')).toBe("export * from './posts.js'\n")
     expect(read('src/lib/client.ts').split('\n')[4]).toBe(
       "import { contract } from '@/contract.js'",
@@ -2775,7 +2720,7 @@ components:
     const file = 'src/handlers/posts.ts'
     fs.writeFileSync(
       file,
-      read(file).replace("throw new ORPCError('NOT_IMPLEMENTED')", 'return []'),
+      read(file).replace('async ({ input }) => {}', 'async ({ input }) => {\n    return []\n  }'),
     )
 
     await generate({ importExtension: '.js' })
@@ -2903,7 +2848,7 @@ describe('failures', () => {
     expect(read('packages/api/index.ts').split('\n')[1]).toBe(
       "import { contract } from '../../src/contract'",
     )
-    expect(read('packages/api/src/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
+    expect(read('packages/api/src/posts.ts').split('\n')[0]).toBe("import { os } from '..'")
   })
 
   it('fails with ClientImportError when the client is in another package without client.import', async () => {
