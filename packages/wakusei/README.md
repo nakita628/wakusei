@@ -232,7 +232,7 @@ The whole directory holding the input document is watched, so a TypeSpec entry t
 
 ## Client
 
-In contract mode, `client` writes an oRPC client of the contract to `src/lib/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/link), so any server that implements the document answers it. It is typed `JsonifiedClient<RouterContractClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
+In contract mode, `client` writes an oRPC client of the contract to `src/lib/client.ts`. It talks to the server over [`OpenAPILink`](https://orpc.dev/docs/openapi/link), which writes each request as oRPC's `OpenAPIHandler` reads it, so an oRPC server built from the same document, in either mode, answers it. It is typed `JsonifiedClient<RouterContractClient<typeof contract>>`, as the oRPC guide types an `OpenAPILink` client: what travels as JSON comes back as JSON (a `Date` as a string).
 
 Its input, and that of `orpc` with `tanstack-query`, is typed by what each schema takes in, not by what it gives the handler. The schemas of path, query and header parameters, and of the fields of a form, take their values as text, the way they arrive. So with Valibot and ArkType an integer, number or boolean parameter is typed `string`. With Zod a boolean is `string`, and an integer or a number is `unknown`. An array is `unknown` with all three. Pass such values as text (`published: 'true'`, `limit: '10'`), or with Zod a number as it is: the link writes the same request either way, the server reads it into the declared type, and answers a value it cannot read with 400.
 
@@ -276,6 +276,13 @@ const posts = await client.getPosts({ limit: 10 })
 | `{ env: 'API_URL', import: '@/env', name: 'env' }` | `env.API_URL`, with `env` from `@/env` |
 
 A fixed URL is not taken, since it differs between environments. `credentials` passes `credentials` to every `fetch`. The client needs `@orpc/client` next to `@orpc/contract` and `@orpc/openapi`. It imports the contract relatively (under `pathAlias` inside `<output>/src`). Set `client.import` to the package of the contract when the client is written into another package.
+
+Header parameters, the query of every method, and a body property named like a path parameter are sent as the document describes them, through detailed input (see [Procedure Input](#procedure-input)). Two things are written or read as oRPC does, which a server other than oRPC's may not do:
+
+- An array or an object in the query is written in oRPC's [bracket notation](https://orpc.dev/docs/openapi/bracket-notation) (`?tags[0]=a&tags[1]=b`, `?filter[name]=n`), not with the parameter's `style` and `explode` (`?tags=a&tags=b` by default).
+- An answer of a `+json` media type such as `application/problem+json` comes back as a `ReadableStream`, not parsed: oRPC parses `application/json` alone, and the contract gives such an answer no output schema.
+
+For such a server, the link takes a `serializer` of its own and interceptors, which the client file keeps (see [Your own options](#your-own-options)).
 
 ### Your own options
 
