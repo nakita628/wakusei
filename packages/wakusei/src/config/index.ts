@@ -369,7 +369,7 @@ const ClientSchema = Schema.Struct({
     .annotate({
       title: 'Base URL',
       description:
-        'The `url` of the `OpenAPILink`. `/` (the default) writes no `origin`: the link takes the origin of the page. `{ env }` reads an environment variable, `import.meta.env.VITE_API_URL!` or `process.env.API_URL!` with `source: "process.env"`. `{ env, import }` reads a property of an environment object a module of yours exports, `env.API_URL` from `@/env`.',
+        'The `origin` of the `OpenAPILink`. `/` (the default) writes none: the link takes the origin of the page. `{ env }` reads an environment variable, `import.meta.env.VITE_API_URL!` or `process.env.API_URL!` with `source: "process.env"`. `{ env, import }` reads a property of an environment object a module of yours exports, `env.API_URL` from `@/env`.',
       examples: [
         '/',
         { env: 'VITE_API_URL', source: 'import.meta.env' },

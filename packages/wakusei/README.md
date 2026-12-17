@@ -104,8 +104,8 @@ export type MessageSchema = z.infer<typeof MessageSchema>
 ```
 
 ```ts
-import { openapi } from '@orpc/openapi'
 // src/handlers/orpc.ts
+import { openapi } from '@orpc/openapi'
 import { os, ORPCError } from '@orpc/server'
 
 import { MessageSchema } from '../components'
@@ -364,7 +364,7 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - The builder a procedure starts from — `base.meta(…)` with `base = os.$context<Context>()` of your own, or `authed.getItems.handler(…)` in a template, is kept as you wrote it, so a context and typed errors declared once last
 - `.use()`, `.errors()` and any other call the generator does not write — kept as written in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
 - Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
-- `.callable()` / `.actionable()` — post-handler modifiers are preserved
+- `.callable()` / `.actionable()` — post-handler modifiers are preserved. In oRPC 2 they exist once `import '@orpc/server/extensions/callable'` or `import '@orpc/next/extensions/actionable'` has run: [oRPC asks](https://orpc.dev/docs/client/server-side) for the callable one in a module that always runs during initialization, such as the file of your base builder. A handler file that holds such an import keeps it, as below
 - Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins. A template's `const os = implement(contract)` is left out once no procedure starts from `os`
 - Imports — an import of a module the generator does not write is kept as it is. Of an import of one it does (`@orpc/*`, `zod`, `valibot`, `arktype`, the schemas, the contract), the generated specifiers are written again, and the ones you added (`ORPCError` beside `os`) are kept while your code still reads them; a side-effect import (`import '@orpc/server/extensions/callable'`) is kept as it is
 
