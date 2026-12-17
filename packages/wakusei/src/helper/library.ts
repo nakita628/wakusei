@@ -14,6 +14,8 @@ type Library = {
   readonly object: (fields: readonly string[]) => string
   /** One object field; an optional one may be absent from the input. */
   readonly field: (key: string, expr: string, required: boolean) => string
+  /** A value that matches one of `members`; one member is that member itself. */
+  readonly union: (members: readonly string[]) => string
   readonly imports: readonly ImportEntry[]
 }
 
@@ -22,12 +24,16 @@ const LIBRARIES: { readonly [K in SchemaLib]: Library } = {
     object: (fields) => `z.object({${fields.join(',')}})`,
     field: (key, expr, required) =>
       `${makeSafeKey(key)}:${required ? expr : `${expr}.exactOptional()`}`,
+    union: (members) =>
+      members.length === 1 ? members.join('') : `z.union([${members.join(',')}])`,
     imports: [{ name: 'z', from: 'zod', style: 'namespace' }],
   },
   valibot: {
     object: (fields) => `v.object({${fields.join(',')}})`,
     field: (key, expr, required) =>
       `${makeSafeKey(key)}:${required ? expr : `v.optional(${expr})`}`,
+    union: (members) =>
+      members.length === 1 ? members.join('') : `v.union([${members.join(',')}])`,
     imports: [{ name: 'v', from: 'valibot', style: 'namespace' }],
   },
   arktype: {
@@ -35,6 +41,7 @@ const LIBRARIES: { readonly [K in SchemaLib]: Library } = {
     // arktype marks an optional key in the key itself; the value stays the plain type.
     field: (key, expr, required) =>
       `${required ? makeSafeKey(key) : JSON.stringify(`${key}?`)}:${expr}`,
+    union: ([first = '', ...rest]) => `${first}${rest.map((member) => `.or(${member})`).join('')}`,
     // `scope` is what oas-truth builds an arktype `$ref` cycle with.
     imports: [
       { name: 'type', from: 'arktype' },

@@ -1,4 +1,6 @@
 import type {
+  Components,
+  Header,
   OpenAPI,
   Operation,
   Parameter,
@@ -17,6 +19,19 @@ const HTTP_METHODS = ['get', 'head', 'post', 'put', 'delete', 'patch'] as const
 const SKIPPED_METHODS = ['options', 'trace'] as const
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
+
+/** A 2xx response of an operation, its `$ref`s resolved. */
+export type SuccessResponse = {
+  readonly status: number
+  readonly description: string | undefined
+  /**
+   * Its headers, named in lower case as oRPC reads them. `Content-Type` is not one: OpenAPI
+   * ignores a response header of that name.
+   */
+  readonly headers: readonly { readonly name: string; readonly header: Header }[]
+  /** The schema of its JSON media type, `{}` for a body of another type only, else none. */
+  readonly body: Schema | undefined
+}
 
 /** One procedure: an operation with its references resolved and its success response chosen. */
 export type OperationInfo = {
@@ -37,6 +52,8 @@ export type OperationInfo = {
   readonly successDescription: string | undefined
   /** The schema of the success response's JSON media type (see {@link getJsonSchema}). */
   readonly output: Schema | undefined
+  /** Every 2xx response, in the order of their statuses. */
+  readonly successResponses: readonly SuccessResponse[]
 }
 
 function isInline<T extends object>(value: T | Reference): value is T {
@@ -73,6 +90,38 @@ function makeSuccessStatus(method: HttpMethod, responses: Operation['responses']
   if (method === 'post') return 201
   if (method === 'delete') return 204
   return 200
+}
+
+/** Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}). */
+function makeSuccessResponses(
+  responses: Operation['responses'] | undefined,
+  components: Components | undefined,
+): readonly SuccessResponse[] {
+  return Object.entries(responses ?? {})
+    .map(([key, raw]) => ({
+      status: Number(key),
+      response: resolveRef(raw, components?.responses),
+    }))
+    .filter(({ status }) => Number.isInteger(status) && status >= 200 && status < 300)
+    .toSorted((a, b) => a.status - b.status)
+    .flatMap(({ status, response }) => {
+      if (response === undefined) return []
+      const headers = Object.entries(response.headers ?? {}).flatMap(([name, raw]) => {
+        const header = resolveRef(raw, components?.headers)
+        return header === undefined || !isInline(header) || name.toLowerCase() === 'content-type'
+          ? []
+          : [{ name: name.toLowerCase(), header }]
+      })
+      const hasContent = Object.keys(response.content ?? {}).length > 0
+      return [
+        {
+          status,
+          description: response.description === '' ? undefined : response.description,
+          headers,
+          body: getJsonSchema(response.content) ?? (hasContent ? {} : undefined),
+        },
+      ]
+    })
 }
 
 /** oRPC's own defaults already say `OK` / `Created` / `No Content`. */
@@ -170,6 +219,7 @@ function makeOperationInfos(
         successStatus,
         successDescription: makeSuccessDescription(success),
         output: getJsonSchema(success?.content),
+        successResponses: makeSuccessResponses(responses, components),
       },
     ]
   })

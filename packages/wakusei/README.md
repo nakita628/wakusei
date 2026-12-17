@@ -172,6 +172,33 @@ Without a JSON body, a `multipart/form-data` or `application/x-www-form-urlencod
 
 A `$ref` is its component (`PetSchema`) when nothing beside it checks a value (`description`, `default` and `examples` don't). A keyword beside it that does, such as `required: [name]` in OpenAPI 3.1, is checked too.
 
+### Procedure Output
+
+The output of a procedure is the JSON body of its 2xx response. When the operation has several 2xx responses, or one with a required header, the output is oRPC's detailed one (`outputStructure: 'detailed'`), a `{ status, headers, body }` per 2xx response:
+
+```ts
+export const putPlanetsId = os
+  .meta(openapi({ method: 'PUT', path: '/planets/{id}', outputStructure: 'detailed' }))
+  .input(z.object({ id: z.string(), name: z.string() }))
+  .output(
+    z.union([
+      z.object({ status: z.literal(200).meta({ description: 'Updated' }), body: PlanetSchema }),
+      z.object({
+        status: z.literal(201).meta({ description: 'Created' }),
+        headers: z.object({ location: z.string() }),
+        body: PlanetSchema,
+      }),
+    ]),
+  )
+  .handler(async ({ input }) => {
+    throw new ORPCError('NOT_IMPLEMENTED')
+  })
+```
+
+The handler returns one of them (`{ status: 201, headers: { location }, body }`), and the client receives the status, the headers and the body. A header is named in lower case and read from its text, as a header parameter is; `Content-Type` is no header there, as OpenAPI ignores it. A response without content has no `body`. Each status carries the description of its response, which a document generated back from the router with oRPC's `OpenAPIGenerator` keeps.
+
+4xx and 5xx responses are not part of the output, and not written as oRPC's typed errors (`.errors({ NOT_FOUND: { status: 404, data } })`) either: `OpenAPIHandler` answers an error with a body of its own, `{ defined, code, message, data }`, not with the body the document gives the response, so a server built from them would not answer what the document says. Throw an `ORPCError` with the status the document gives, and write the document's error body with the handler's `errorResponseBodyEncoder` option when a client reads it.
+
 ## Examples
 
 [`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.
