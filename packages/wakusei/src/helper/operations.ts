@@ -78,28 +78,51 @@ function makeSuccessDescription(response: Responses | undefined) {
 }
 
 /**
- * Whether a media type is the one oRPC parses a body as JSON for: `application/json`, in any
- * case and with any parameters (`application/json; charset=utf-8`). A `+json` type
- * (`application/problem+json`) is not: oRPC reads its body as a file.
+ * Whether `mediaType` is one of `types`, in any case and with any parameters
+ * (`application/json; charset=utf-8`), as oRPC reads the `content-type` of a body.
  */
-function isJsonMediaType(mediaType: string) {
-  return mediaType.split(';')[0]?.trim().toLowerCase() === 'application/json'
+function isMediaType(mediaType: string, types: readonly string[]) {
+  return types.includes(mediaType.split(';')[0]?.trim().toLowerCase() ?? mediaType)
+}
+
+/** The schema of the media type `key` of `content`. */
+function schemaOf(content: { readonly [k: string]: unknown } | undefined, key: string | undefined) {
+  const media = key === undefined ? undefined : content?.[key]
+  if (typeof media !== 'object' || media === null || !('schema' in media)) return undefined
+  const schema: Schema | undefined = media.schema ?? undefined
+  return schema
 }
 
 /**
  * The schema of the JSON media type of `content`, for a request body, a response or a
  * parameter: `application/json`, else the first media type that is `application/json` with
- * parameters or in another case.
+ * parameters or in another case. A `+json` type (`application/problem+json`) is not one: oRPC
+ * reads its body as a file.
  */
 export function getJsonSchema(content: { readonly [k: string]: unknown } | undefined) {
   const key =
     content !== undefined && 'application/json' in content
       ? 'application/json'
-      : Object.keys(content ?? {}).find(isJsonMediaType)
-  const media = key === undefined ? undefined : content?.[key]
-  if (typeof media !== 'object' || media === null || !('schema' in media)) return undefined
-  const schema: Schema | undefined = media.schema ?? undefined
-  return schema
+      : Object.keys(content ?? {}).find((mediaType) => isMediaType(mediaType, ['application/json']))
+  return schemaOf(content, key)
+}
+
+/** The form media types, whose body oRPC reads into an object of text values and files. */
+const FORM_MEDIA_TYPES = ['multipart/form-data', 'application/x-www-form-urlencoded']
+
+/**
+ * The schema of a request body: of its JSON media type (see {@link getJsonSchema}), else of a
+ * form one (`multipart/form-data`, `application/x-www-form-urlencoded`), whose values arrive
+ * as text (`isForm`).
+ */
+export function getBodySchema(content: { readonly [k: string]: unknown } | undefined) {
+  const json = getJsonSchema(content)
+  if (json !== undefined) return { schema: json, isForm: false }
+  const key = Object.keys(content ?? {}).find((mediaType) =>
+    isMediaType(mediaType, FORM_MEDIA_TYPES),
+  )
+  const form = schemaOf(content, key)
+  return form === undefined ? undefined : { schema: form, isForm: true }
 }
 
 function makeOperationInfos(

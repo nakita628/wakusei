@@ -10,7 +10,7 @@ import {
 import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
 import type { OperationInfo } from '../helper/operations.js'
-import { getJsonSchema } from '../helper/operations.js'
+import { getBodySchema, getJsonSchema } from '../helper/operations.js'
 
 type ProcedureContext = {
   readonly lib: SchemaLib
@@ -85,6 +85,19 @@ function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
 }
 
 /**
+ * A form body or one of its values as an expression, read from text as a query parameter is
+ * (`"3"` for an integer); a `format: binary` string is a file. A bare `$ref` is read so too,
+ * through its component.
+ */
+function makeFormExpression(schema: Schema, context: ProcedureContext) {
+  const component =
+    schema.$ref !== undefined && isBareReference(schema)
+      ? context.schemas?.[schemaRefToName(schema.$ref)]
+      : undefined
+  return makeAdapter(context.lib).toExpression(component ?? schema, 'query')
+}
+
+/**
  * The route of an operation, as OpenAPI metadata: the builders of oRPC 2 have no `.route`.
  */
 function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetailed: boolean) {
@@ -108,6 +121,14 @@ function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetai
     ...(isDetailed ? ['inputStructure:"detailed"'] : []),
   ]
   return `.meta(openapi({${parts.join(',')}}))`
+}
+
+/** The headers OpenAPI ignores as parameters: the request's body and authorization say them. */
+const IGNORED_HEADERS = new Set(['accept', 'content-type', 'authorization'])
+
+/** Whether `parameter` is a header OpenAPI ignores (`Accept`, `Content-Type`, `Authorization`). */
+function isIgnoredHeader(parameter: Parameter) {
+  return parameter.in === 'header' && IGNORED_HEADERS.has(parameter.name.toLowerCase())
 }
 
 /**
@@ -170,7 +191,7 @@ const QUERY_INPUT_METHODS: ReadonlySet<string> = new Set(['get', 'head'])
  */
 function isLostInCompact(
   method: OperationInfo['method'],
-  parameters: readonly { readonly key: string; readonly location: 'path' | 'query' }[],
+  parameters: readonly { readonly key: string; readonly location: 'path' | 'query' | 'header' }[],
   bodyKeys: readonly string[],
 ) {
   const query = parameters.filter((parameter) => parameter.location === 'query')
@@ -191,9 +212,9 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
 }
 
 /**
- * The procedure's input: path and query parameters (coerced from the wire, and split by
- * their `style`, by schema-truth) and the JSON body. A body alone is the input as it is; next to
- * parameters, its properties join theirs in one object.
+ * The procedure's input: path, query and header parameters (coerced from the wire, and split
+ * by their `style`, by schema-truth) and the body, JSON or a form. A body alone is the input as
+ * it is; next to parameters, its properties join theirs in one object.
  *
  * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
  * of `additionalProperties` only), one that checks its properties together (see
@@ -205,18 +226,20 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const adapter = makeAdapter(context.lib)
   const library = getLibrary(context.lib)
-  // Path parameters come first, as the path reads; a path parameter is always required.
-  const parameterFields = (['path', 'query'] as const).flatMap((location) =>
+  // Path parameters come first, as the path reads; a path parameter is always required. A
+  // header is named in lower case, as oRPC reads the headers.
+  const parameterFields = (['path', 'query', 'header'] as const).flatMap((location) =>
     operation.parameters
-      .filter((parameter) => parameter.in === location)
+      .filter((parameter) => parameter.in === location && !isIgnoredHeader(parameter))
       .map((parameter) => {
+        const key = location === 'header' ? parameter.name.toLowerCase() : parameter.name
         const isRequired = location === 'path' || parameter.required === true
         return {
-          key: parameter.name,
+          key,
           location,
           isRequired,
           code: library.field(
-            parameter.name,
+            key,
             adapter.toExpression(
               makeParameterSchema(parameter),
               location,
@@ -227,19 +250,27 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
         }
       }),
   )
-  const body = getJsonSchema(operation.requestBody?.content)
+  const requestBody = getBodySchema(operation.requestBody?.content)
+  const body = requestBody?.schema
+  const expressionOf = (schema: Schema) =>
+    requestBody?.isForm === true
+      ? makeFormExpression(schema, context)
+      : makeSchemaExpression(schema, context)
   if (body !== undefined && parameterFields.length === 0) {
-    return { code: `.input(${makeSchemaExpression(body, context)})`, isDetailed: false }
+    return { code: `.input(${expressionOf(body)})`, isDetailed: false }
   }
   const resolved = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
   if (
     (body !== undefined && !isJoinable(body, resolved)) ||
-    isLostInCompact(operation.method, parameterFields, Object.keys(resolved?.properties ?? {}))
+    isLostInCompact(operation.method, parameterFields, Object.keys(resolved?.properties ?? {})) ||
+    // The headers are in the detailed input only.
+    parameterFields.some((field) => field.location === 'header')
   ) {
     const parts = (
       [
         ['path', 'params'],
         ['query', 'query'],
+        ['header', 'headers'],
       ] as const
     ).flatMap(([location, key]) => {
       const fields = parameterFields.filter((field) => field.location === location)
@@ -256,20 +287,14 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     const bodyField =
       body === undefined
         ? []
-        : [
-            library.field(
-              'body',
-              makeSchemaExpression(body, context),
-              operation.requestBody?.required === true,
-            ),
-          ]
+        : [library.field('body', expressionOf(body), operation.requestBody?.required === true)]
     return { code: `.input(${library.object([...parts, ...bodyField])})`, isDetailed: true }
   }
   // A `required` beside a `$ref` requires keys of its component too.
   const required = new Set([...(resolved?.required ?? []), ...(body?.required ?? [])])
   const bodyFields = Object.entries(resolved?.properties ?? {}).map(([key, property]) => ({
     key,
-    code: library.field(key, makeSchemaExpression(property, context), required.has(key)),
+    code: library.field(key, expressionOf(property), required.has(key)),
   }))
   const fields = dedupeFields([...parameterFields, ...bodyFields])
   return {

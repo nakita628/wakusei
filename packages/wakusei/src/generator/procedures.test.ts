@@ -215,7 +215,7 @@ describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
       'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
@@ -724,18 +724,143 @@ describe('parameters the compact input would lose', () => {
   })
 })
 
+describe('header parameters and form bodies', () => {
+  const STORED = {
+    '200': {
+      description: 'Stored',
+      content: json({
+        type: 'object',
+        properties: { size: { type: 'integer' } },
+        required: ['size'],
+      }),
+    },
+  }
+  const AVATAR = {
+    type: 'object',
+    properties: { file: { type: 'string', format: 'binary' }, caption: { type: 'string' } },
+    required: ['file'],
+  }
+  const INT =
+    "z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())"
+
+  it('takes a header by its name in lower case, next to a multipart body, in both modes', () => {
+    const ops = operationsOf({
+      '/avatars': {
+        post: {
+          parameters: [
+            { name: 'X-Tenant-Id', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { required: true, content: { 'multipart/form-data': { schema: AVATAR } } },
+          responses: STORED,
+        },
+      },
+    })
+    const chain = `meta(openapi({method:"POST",path:"/avatars",successDescription:"Stored",inputStructure:"detailed"})).input(z.object({headers:z.object({"x-tenant-id":z.string()}),body:z.object({file:z.file(),caption:z.string().exactOptional()})})).output(z.object({size:z.int()}))`
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const postAvatars=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={postAvatars:oc.${chain}} as const`,
+    )
+  })
+
+  it('reads the values of a URL-encoded body from text', () => {
+    const ops = operationsOf({
+      '/login': {
+        post: {
+          requestBody: {
+            required: true,
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: { user: { type: 'string' }, remember: { type: 'integer' } },
+                  required: ['user'],
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Signed in' } },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={postLogin:oc.meta(openapi({method:"POST",path:"/login",successStatus:204,successDescription:"Signed in"})).input(z.object({user:z.string(),remember:${INT}.exactOptional()}))} as const`,
+    )
+  })
+
+  it('reads a form body of a component from text, and joins its values with a path parameter', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      {
+        Photo: {
+          type: 'object',
+          properties: { file: { type: 'string', format: 'binary' }, rank: { type: 'integer' } },
+        },
+      },
+      {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          content: { 'multipart/form-data': { schema: { $ref: '#/components/schemas/Photo' } } },
+        },
+        responses: {},
+      },
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),file:z.file().exactOptional(),rank:${INT}.exactOptional()}))} as const`,
+    )
+  })
+
+  it('takes the JSON body before a form one', () => {
+    const ops = operationsOf({
+      '/avatars': {
+        post: {
+          requestBody: {
+            content: {
+              'multipart/form-data': { schema: AVATAR },
+              'application/json': { schema: { type: 'string' } },
+            },
+          },
+          responses: {},
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={postAvatars:oc.meta(openapi({method:"POST",path:"/avatars",successStatus:201})).input(z.string())} as const',
+    )
+  })
+
+  it('leaves out the headers OpenAPI ignores', () => {
+    const ops = operationsOf({
+      '/me': {
+        get: {
+          parameters: ['Accept', 'Content-Type', 'authorization'].map((name) => ({
+            name,
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+          })),
+          responses: {},
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getMe:oc.meta(openapi({method:"GET",path:"/me"}))} as const',
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(
       makeContract(operations.slice(1, 2), { ...context, lib: 'valibot', prefix: '/v1' }),
     ).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(v.object({params:v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())}),query:v.object({"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.object({q:v.exactOptional(v.string())}))}),body:v.optional(v.object({id:v.string(),name:v.exactOptional(TagSchema)}))})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(v.object({params:v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())}),query:v.object({"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.object({q:v.exactOptional(v.string())}))}),headers:v.optional(v.object({"x-trace":v.optional(v.string())})),body:v.optional(v.object({id:v.string(),name:v.exactOptional(TagSchema)}))})).output(PetSchema)} as const',
     )
   })
 
   it('marks optional fields in the key for arktype', () => {
     expect(makeContract(operations.slice(1, 2), { ...context, lib: 'arktype' })).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"body?":type({id:"string","name?":TagSchema})})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"headers?":type({"x-trace?":type("string")}),"body?":type({id:"string","name?":TagSchema})})).output(PetSchema)} as const',
     )
   })
 
