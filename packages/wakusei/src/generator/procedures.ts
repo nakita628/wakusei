@@ -33,21 +33,54 @@ function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
 }
 
 /**
- * The declared schema a `$ref` points at, or the inline schema as an expression. A reference
+ * The keywords that describe a schema and check nothing (JSON Schema's annotations, OpenAPI's
+ * `example`, `externalDocs` and `xml`). A `$ref` with only these beside it is its component.
+ */
+const ANNOTATIONS = new Set([
+  '$ref',
+  '$comment',
+  'title',
+  'description',
+  'default',
+  'deprecated',
+  'readOnly',
+  'writeOnly',
+  'examples',
+  'example',
+  'externalDocs',
+  'xml',
+])
+
+/** Whether `schema` is a `$ref` with nothing beside it that checks a value. */
+function isBareReference(schema: Schema) {
+  return (
+    schema.$ref !== undefined &&
+    Object.keys(schema).every((key) => ANNOTATIONS.has(key) || key.startsWith('x-'))
+  )
+}
+
+/**
+ * The declared schema a bare `$ref` points at, or the schema as an expression. A reference
  * anywhere in it names the identifier its component is declared under, as a component's own
- * declaration does: `User2Schema` for `User` beside `user`, whose names collide.
+ * declaration does: `User2Schema` for `User` beside `user`, whose names collide. A `$ref` with
+ * a keyword beside it that checks a value (`required: [name]`) checks that too.
  */
 function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
   const declared =
-    schema.$ref === undefined ? undefined : makeSchemaVarName(schema.$ref, context.identifiers)
+    schema.$ref !== undefined && isBareReference(schema)
+      ? makeSchemaVarName(schema.$ref, context.identifiers)
+      : undefined
   if (declared !== undefined) return declared
   const adapter = makeAdapter(context.lib)
   const options = {
     identifiers: context.identifiers,
     ...(context.schemas !== undefined && { schemas: context.schemas }),
   }
+  // A `$ref` with keywords beside it is read as a whole, which an `allOf` of it is.
+  const whole = schema.$ref === undefined ? schema : { allOf: [schema] }
   return (
-    makeSchemaReplacements({ schema }, adapter, options).get(schema) ?? adapter.toExpression(schema)
+    makeSchemaReplacements({ schema: whole }, adapter, options).get(whole) ??
+    adapter.toExpression(schema)
   )
 }
 
@@ -170,13 +203,11 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     )
     return { code: `.input(${library.object([...parts, bodyField])})`, isDetailed: true }
   }
+  // A `required` beside a `$ref` requires keys of its component too.
+  const required = new Set([...(resolved?.required ?? []), ...(body?.required ?? [])])
   const bodyFields = Object.entries(resolved?.properties ?? {}).map(([key, property]) => ({
     key,
-    code: library.field(
-      key,
-      makeSchemaExpression(property, context),
-      resolved?.required?.includes(key) === true,
-    ),
+    code: library.field(key, makeSchemaExpression(property, context), required.has(key)),
   }))
   const fields = dedupeFields([...parameterFields, ...bodyFields])
   return {
