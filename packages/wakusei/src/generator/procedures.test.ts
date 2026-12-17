@@ -213,11 +213,11 @@ describe('makeOperations on paths that spell the same name', () => {
 describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
-      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int()),"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional(),name:TagSchema.exactOptional()})).output(PetSchema).handler(async({input})=>{})',
-      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{})',
-      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{})',
-      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{})',
+      'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int()),"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional(),name:TagSchema.exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
     ])
   })
 
@@ -245,7 +245,7 @@ describe('makeServerProcedures', () => {
       },
     } as never)
     expect(makeServerProcedures(styled, context)).toBe(
-      "export const getItems=os.meta(openapi({method:\"GET\",path:\"/items\"})).input(z.object({ids:z.preprocess((val)=>{if(typeof val!=='string')return val;const text=val;return (text===''?[]:text.split(\",\"))},z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())))).exactOptional(),q:z.preprocess((val)=>(val===''?undefined:val),z.string()).exactOptional(),tag:z.string().exactOptional()})).handler(async({input})=>{})",
+      "export const getItems=os.meta(openapi({method:\"GET\",path:\"/items\"})).input(z.object({ids:z.preprocess((val)=>{if(typeof val!=='string')return val;const text=val;return (text===''?[]:text.split(\",\"))},z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())))).exactOptional(),q:z.preprocess((val)=>(val===''?undefined:val),z.string()).exactOptional(),tag:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})",
     )
   })
 })
@@ -277,7 +277,7 @@ describe('a body that has no properties, next to parameters', () => {
       content: json({ type: 'array', items: { type: 'integer' } }),
     })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
     )
     expect(makeContract(ops, ctx)).toBe(
       'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:z.array(z.int())}))} as const',
@@ -299,7 +299,7 @@ describe('a body that has no properties, next to parameters', () => {
   ])('keeps a body that is %s, optional when the request body is', (_, schema, expression) => {
     const { operations: ops, context: ctx } = make({ content: json(schema) })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
     )
   })
 
@@ -307,11 +307,11 @@ describe('a body that has no properties, next to parameters', () => {
     const requestBody = { content: json({ type: 'string' }) }
     const valibot = make(requestBody, 'valibot')
     expect(makeServerProcedures(valibot.operations, valibot.context)).toBe(
-      `export const postPetsId=${ROUTE}.input(v.object({params:v.object({id:v.string()}),query:v.optional(v.object({tag:v.optional(v.string())})),body:v.optional(v.string())})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(v.object({params:v.object({id:v.string()}),query:v.optional(v.object({tag:v.optional(v.string())})),body:v.optional(v.string())})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
     )
     const arktype = make(requestBody, 'arktype')
     expect(makeServerProcedures(arktype.operations, arktype.context)).toBe(
-      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
     )
   })
 
@@ -320,7 +320,7 @@ describe('a body that has no properties, next to parameters', () => {
       content: json({ $ref: '#/components/schemas/Pet' }),
     })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),tag:z.string().exactOptional(),name:z.string().exactOptional()})).handler(async({input})=>{})',
+      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),tag:z.string().exactOptional(),name:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
     )
   })
 })
@@ -354,7 +354,7 @@ describe('makeContract', () => {
 describe('makeContractImplementations', () => {
   it('implements the contract with one stub per procedure, which takes `input` only when there is one', () => {
     expect(makeContractImplementations(operations.slice(0, 2), context)).toBe(
-      'const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{})',
+      "const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})",
     )
   })
 })

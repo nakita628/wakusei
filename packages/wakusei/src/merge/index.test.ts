@@ -799,6 +799,30 @@ export const getItems=os.getItems.handler(async()=>{})
     )
   })
 
+  it('takes a body that throws NOT_IMPLEMENTED for the stub, however it is formatted', () => {
+    const generated = `import {os,ORPCError} from '@orpc/server'
+
+${stub('({input})', "{throw new ORPCError('NOT_IMPLEMENTED')}")}`
+    const formatted = `import { os, ORPCError } from "@orpc/server";
+
+export const getPets = os
+  .meta(openapi({ method: "GET", path: "/pets" }))
+  .handler(async () => {
+    throw new ORPCError("NOT_IMPLEMENTED");
+  });
+`
+    expect(mergeProcedureFile(formatted, generated)).toBe(generated)
+  })
+
+  it('writes the stub of an earlier version, an empty block, as the stub that throws', () => {
+    const generated = `import {os,ORPCError} from '@orpc/server'
+
+${stub('()', "{throw new ORPCError('NOT_IMPLEMENTED')}")}`
+    expect(
+      mergeProcedureFile(`import {os} from '@orpc/server'\n\n${stub('()', '{}')}`, generated),
+    ).toBe(generated)
+  })
+
   it('returns the generated file as is when the existing one has no procedures', () => {
     const generated = `import {os} from '@orpc/server'
 
@@ -972,6 +996,20 @@ export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{re
 export const getB=base.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
 `)
     expect(isCarriedWhole(existing, [mergeProcedureBodies(existing, CODE)])).toBe(true)
+  })
+
+  it('drops the ORPCError a stub threw once the stub takes a carried handler', () => {
+    const code = `import {os,ORPCError} from '@orpc/server'
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})
+`
+    const existing = `export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{return 'b'})
+`
+    expect(mergeProcedureBodies(existing, code)).toBe(
+      "import {os} from '@orpc/server'\n" +
+        '\n' +
+        "export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{return 'b'})\n",
+    )
   })
 
   it('carries the body, the middleware and the calls after the handler of a stub', () => {
