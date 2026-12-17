@@ -6,7 +6,7 @@ import { emit } from '../emit/index.js'
 import { readFile } from '../file/index.js'
 import type { ClientParts } from '../merge/client.js'
 import { makeClientFile, mergeClientFile } from '../merge/client.js'
-import type { BaseUrl, ClientConfig } from './layout.js'
+import type { BaseUrl, ClientConfig, ModuleSpelling } from './layout.js'
 import { makeLocalSpecifier } from './layout.js'
 import { packageRootOf } from './packages.js'
 
@@ -76,13 +76,14 @@ function makeClientParts(client: ClientConfig, contractSpecifier: string): Clien
 /**
  * Writes the client of the contract in `contractFile` to `client.output`, resolved against
  * `base`, into the file that is there when there is one. The contract is imported by `client.import`, or else relatively (under
- * `pathAlias` inside `<base>/src`), which only works inside the package of the contract.
+ * `pathAlias` inside `<base>/src`, and with the import extension of `spelling`), which only
+ * works inside the package of the contract.
  */
 export function writeClient(
   client: ClientConfig,
   contractFile: string,
   base: string,
-  pathAlias: string | undefined,
+  spelling: ModuleSpelling,
 ) {
   return Effect.gen(function* () {
     const file = path.resolve(base, client.output ?? 'src/lib/client.ts')
@@ -98,7 +99,7 @@ export function writeClient(
         })
       }
     }
-    const specifier = client.import ?? makeLocalSpecifier(base, pathAlias, dir, contractFile)
+    const specifier = client.import ?? makeLocalSpecifier(base, spelling, dir, contractFile)
     const parts = makeClientParts(client, specifier)
     // A client that is there is kept: the link takes options the config knows nothing of.
     const existing = yield* readFile(file)

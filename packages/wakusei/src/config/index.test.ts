@@ -227,6 +227,14 @@ describe('parseConfig', () => {
     })
   })
 
+  it.each(['.js', '.ts'])('accepts importExtension %s', async (importExtension) => {
+    await expect(parse({ ...base, importExtension })).resolves.toStrictEqual({
+      ...base,
+      importExtension,
+      ...defaults,
+    })
+  })
+
   it.each(['/api/v1', '/v1', '/'])('accepts prefix %s', async (prefix) => {
     await expect(parse({ ...base, prefix })).resolves.toStrictEqual({
       ...base,
@@ -409,6 +417,11 @@ describe('parseConfig', () => {
       'a prefix with whitespace',
       { ...base, prefix: '/api /v1' },
       'prefix: must be a path prefix, with no whitespace or quotes',
+    ],
+    [
+      'an importExtension that is not .js or .ts',
+      { ...base, importExtension: '.mjs' },
+      'importExtension: Expected ".js" | ".ts"',
     ],
     [
       'an empty pathAlias',

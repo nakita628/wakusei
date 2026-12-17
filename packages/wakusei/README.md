@@ -369,6 +369,8 @@ Each handler file is named after the first segment of its paths in kebab-case: `
 
 A generated file imports the schemas relatively, under `pathAlias` when they are written inside `<output>/src`, and by `package` when they are written into another package — the directory of the nearest `package.json` above an output is its package. A file that would import them from another package without one fails the run and names the field to set. The handler stubs of a contract import it the same way, relatively or under `pathAlias`. Once `pathAlias` is set, a handler file written before it has its relative import of the schemas or the contract rewritten under it.
 
+These imports, and the barrels, have no extension (`../components`, `export * from './posts'`), as bundlers read them. A project on `module: "NodeNext"`, or one that runs its TypeScript with Node's type stripping, sets `importExtension`. With `'.js'`, a module is imported by its filename with that extension (`./posts.js`), and a directory by its `index.js` (`../components/index.js`); `'.ts'` suits `rewriteRelativeImportExtensions` or `allowImportingTsExtensions`. An import under `pathAlias` takes it too, and one by `package` does not. Setting it, or changing it, rewrites those imports of the handler files written before, as `pathAlias` does.
+
 ```ts
 // wakusei.config.ts
 import { defineConfig } from 'wakusei'
@@ -411,6 +413,10 @@ export default defineConfig({
 
   // Import prefix that stands for <output>/src, for files in that package
   pathAlias: '@/',
+
+  // Extension of the imports between generated files: './items.js', and
+  // '../components/index.js' for a directory ('.js' | '.ts'; none by default)
+  importExtension: '.js',
 
   // Export options (OpenAPI Components Object). A flagged kind is generated;
   // without components.output each one gets its own file. *Types adds

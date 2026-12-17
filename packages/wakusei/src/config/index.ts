@@ -99,6 +99,13 @@ const PathAliasSchema = Schema.String.check(
   examples: ['@/', '~/'],
 })
 
+const ImportExtensionSchema = Schema.Literals(['.js', '.ts']).annotate({
+  title: 'Import extension',
+  description:
+    'Extension of the relative imports (and those under `pathAlias`) the generated files write: `./items.js`, and `../components/index.js` for a directory. Left out, they have none (`./items`, `../components`), as bundlers read them. `.js` suits `module: "NodeNext"`, `.ts` suits Node\'s type stripping with `rewriteRelativeImportExtensions` or `allowImportingTsExtensions`.',
+  examples: ['.js', '.ts'],
+})
+
 const PrefixSchema = Schema.String.check(
   Schema.isPattern(SAFE_IN_STRING_LITERAL, {
     message: 'must be a path prefix, with no whitespace or quotes',
@@ -434,6 +441,7 @@ const sharedFields = {
     description: 'Emit `as const` on generated component objects.',
   }),
   pathAlias: Schema.optionalKey(PathAliasSchema),
+  importExtension: Schema.optionalKey(ImportExtensionSchema),
   schema: Schema.Literals(['zod', 'valibot', 'arktype'])
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed('zod' as const)))
     .annotate({

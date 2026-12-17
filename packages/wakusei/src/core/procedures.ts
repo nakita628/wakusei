@@ -26,6 +26,7 @@ import {
   makeLocalSpecifiers,
   makeSchemasSpecifier,
   makeSchemasSpecifiers,
+  makeSiblingSpecifier,
   schemasExportTypes,
 } from './layout.js'
 
@@ -58,7 +59,8 @@ function makeSchemaCodes(openapi: OpenAPI, config: WakuseiConfig) {
 }
 
 /**
- * One merged file per resource group and an `index.ts` barrel. Existing handler bodies
+ * One merged file per resource group and an `index.ts` barrel, whose imports take
+ * `extension`. Existing handler bodies
  * survive through `mergeProcedureFile`, and those a procedure has in another existing file are
  * carried into the file of its group (`carryMovedProcedures`). A `.ts` file no group takes is
  * deleted, but for a second file of a group that still holds what could not be carried.
@@ -68,6 +70,7 @@ function writeHandlerFiles(
   groups: ReadonlyMap<string, readonly OperationInfo[]>,
   makeCode: (operations: readonly OperationInfo[]) => string,
   managed: ReadonlySet<string>,
+  extension: WakuseiConfig['importExtension'],
 ) {
   return Effect.gen(function* () {
     const handlerFiles = yield* resolveHandlerFiles(dir, groups)
@@ -100,7 +103,7 @@ function writeHandlerFiles(
       const barrel = files
         .map((file) => path.basename(file.name, '.ts'))
         .toSorted()
-        .map((name) => `export*from'./${name}'`)
+        .map((name) => `export*from'${makeSiblingSpecifier(name, extension)}'`)
         .join('\n')
       yield* emit(barrel, path.join(dir, 'index.ts'))
     }
@@ -128,6 +131,7 @@ export function writeServer(openapi: OpenAPI, config: WakuseiConfig, layout: Lay
     makeOperationGroups(makeOperations(openapi)),
     (operations) => withImports(makeServerProcedures(operations, context), imports),
     makeSchemasSpecifiers(layout, dir),
+    config.importExtension,
   )
 }
 
@@ -177,13 +181,14 @@ export function writeTemplate(
   const context = makeContext(openapi, config)
   const imports = [
     ...makeLibraryImports(config.schema),
-    { name: 'contract', from: makeLocalSpecifier(base, config.pathAlias, dir, contract) },
+    { name: 'contract', from: makeLocalSpecifier(base, config, dir, contract) },
   ]
   return writeHandlerFiles(
     dir,
     makeOperationGroups(makeOperations(openapi)),
     (group) => withImports(makeContractImplementations(group, context), imports),
-    makeLocalSpecifiers(base, config.pathAlias, dir, contract),
+    makeLocalSpecifiers(base, config, dir, contract),
+    config.importExtension,
   )
 }
 

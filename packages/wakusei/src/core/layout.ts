@@ -38,6 +38,7 @@ export type WakuseiConfig = {
   readonly readonly: boolean
   readonly format?: FormatConfig | undefined
   readonly pathAlias?: string | undefined
+  readonly importExtension?: ImportExtension | undefined
   readonly prefix?: string | undefined
   readonly template?: { readonly output?: string | undefined } | undefined
   readonly client?: ClientConfig | undefined
@@ -51,6 +52,12 @@ export type WakuseiConfig = {
       })
     | undefined
 } & { readonly [K in ExportFlag]: boolean }
+
+/** The extension a generated module writes on its imports of another (see {@link toSpecifier}). */
+type ImportExtension = '.js' | '.ts'
+
+/** How a generated module names another of the same package: under `pathAlias`, with `importExtension`. */
+export type ModuleSpelling = Pick<WakuseiConfig, 'pathAlias' | 'importExtension'>
 
 /** Where the client reads its base URL from: the origin of the page, or the environment. */
 export type BaseUrl =
@@ -85,6 +92,7 @@ export type Layout = {
   /** The absolute base directory every relative output resolves against. */
   readonly base: string
   readonly pathAlias: string | undefined
+  readonly importExtension: ImportExtension | undefined
   /**
    * The module holding every component schema; a directory with `index.ts` when split.
    * `package` is the name the generated files of other packages import it by.
@@ -187,6 +195,7 @@ export function resolveLayout(config: WakuseiConfig): Layout {
   return {
     base,
     pathAlias: config.pathAlias,
+    importExtension: config.importExtension,
     schemas: {
       file: schemas,
       split,
@@ -264,17 +273,25 @@ export function schemasExportTypes(config: WakuseiConfig) {
   return config.exportSchemasTypes || config.components?.schemas?.exportTypes === true
 }
 
-/** A path as a module specifier: POSIX separators, no `.ts`, no trailing `index`. */
-function toSpecifier(file: string) {
-  return file
-    .replaceAll('\\', '/')
-    .replace(/\.ts$/u, '')
-    .replace(/(?:^|\/)index$/u, '')
+/**
+ * A path as a module specifier, with POSIX separators. Without `extension`, as a bundler
+ * reads it: no `.ts` and no trailing `index`. With one, as NodeNext and Node's type stripping
+ * read it: the file keeps its name and takes `extension` (`components/index.js`).
+ */
+function toSpecifier(file: string, extension: ImportExtension | undefined) {
+  const posix = file.replaceAll('\\', '/')
+  if (extension !== undefined) return posix.replace(/\.ts$/u, extension)
+  return posix.replace(/\.ts$/u, '').replace(/(?:^|\/)index$/u, '')
 }
 
-/** A relative specifier from `fromDir` to `file`. */
-export function makeRelativeSpecifier(fromDir: string, file: string) {
-  const rel = toSpecifier(path.relative(fromDir, file))
+/** The specifier of the module `name` beside the one importing it: `./name`, with `extension`. */
+export function makeSiblingSpecifier(name: string, extension: ImportExtension | undefined) {
+  return extension === undefined ? `./${name}` : `./${name}${extension}`
+}
+
+/** A relative specifier from `fromDir` to `file`, with `extension` (see {@link toSpecifier}). */
+export function makeRelativeSpecifier(fromDir: string, file: string, extension?: ImportExtension) {
+  const rel = toSpecifier(path.relative(fromDir, file), extension)
   if (rel === '') return '.'
   return rel.startsWith('.') ? rel : `./${rel}`
 }
@@ -308,7 +325,7 @@ export function makeSchemasSpecifier(layout: Layout, fromDir: string) {
   const source = makeSchemasSource(layout, fromDir)
   return 'package' in source
     ? source.package
-    : makeLocalSpecifier(layout.base, layout.pathAlias, fromDir, source.file)
+    : makeLocalSpecifier(layout.base, layout, fromDir, source.file)
 }
 
 /**
@@ -319,41 +336,49 @@ export function makeSchemasSpecifiers(layout: Layout, fromDir: string): Readonly
   const source = makeSchemasSource(layout, fromDir)
   return 'package' in source
     ? new Set([source.package])
-    : makeLocalSpecifiers(layout.base, layout.pathAlias, fromDir, source.file)
+    : makeLocalSpecifiers(layout.base, layout, fromDir, source.file)
 }
 
 /**
  * The specifier a module in `fromDir` imports `file` of the same package with: under the
- * path alias (which stands for `<base>/src`) when `file` is in there, relatively otherwise.
+ * path alias (which stands for `<base>/src`) when `file` is in there, relatively otherwise,
+ * with the import extension, when there is one.
  */
 export function makeLocalSpecifier(
   base: string,
-  pathAlias: string | undefined,
+  spelling: ModuleSpelling,
   fromDir: string,
   file: string,
 ) {
   const src = path.join(base, 'src')
-  if (pathAlias !== undefined && isInside(src, file)) {
-    const alias = pathAlias.replace(/\/$/u, '')
-    const rel = toSpecifier(path.relative(src, file))
+  if (spelling.pathAlias !== undefined && isInside(src, file)) {
+    const alias = spelling.pathAlias.replace(/\/$/u, '')
+    const rel = toSpecifier(path.relative(src, file), spelling.importExtension)
     return rel === '' ? alias : `${alias}/${rel}`
   }
-  return makeRelativeSpecifier(fromDir, file)
+  return makeRelativeSpecifier(fromDir, file, spelling.importExtension)
 }
+
+/** The import extensions a module written before may spell its imports with. */
+const IMPORT_EXTENSIONS = [undefined, '.js', '.ts'] as const
 
 /**
  * The specifiers a module in `fromDir` may import `file` of the same package with: the one
- * {@link makeLocalSpecifier} gives first, and the relative one, which a module written before
- * `pathAlias` was set holds.
+ * {@link makeLocalSpecifier} gives first, then those a module written under another setting
+ * holds: the relative one, from before `pathAlias` was set, and each with another import
+ * extension or none.
  */
 export function makeLocalSpecifiers(
   base: string,
-  pathAlias: string | undefined,
+  spelling: ModuleSpelling,
   fromDir: string,
   file: string,
 ): ReadonlySet<string> {
   return new Set([
-    makeLocalSpecifier(base, pathAlias, fromDir, file),
-    makeRelativeSpecifier(fromDir, file),
+    makeLocalSpecifier(base, spelling, fromDir, file),
+    ...IMPORT_EXTENSIONS.flatMap((importExtension) => [
+      makeLocalSpecifier(base, { pathAlias: spelling.pathAlias, importExtension }, fromDir, file),
+      makeRelativeSpecifier(fromDir, file, importExtension),
+    ]),
   ])
 }

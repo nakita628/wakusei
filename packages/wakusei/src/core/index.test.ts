@@ -2568,6 +2568,92 @@ export const getUsersMyProfile = os
   })
 })
 
+describe('importExtension', () => {
+  it('writes the imports of server mode with it, the barrels included', async () => {
+    await generate({
+      importExtension: '.js',
+      components: { schemas: { output: 'src/schemas', split: true } },
+    })
+    expect(read('src/handlers/index.ts')).toBe("export * from './posts.js'\n")
+    expect(read('src/handlers/posts.ts').split('\n')[3]).toBe(
+      "import { CreatePostSchema, PostSchema } from '../schemas/index.js'",
+    )
+    expect(read('src/schemas/index.ts')).toBe(
+      "export * from './createPost.js'\nexport * from './post.js'\n",
+    )
+  })
+
+  it('writes the imports between split schema files with it', async () => {
+    fs.writeFileSync(
+      'pets.yaml',
+      `openapi: 3.1.0
+info: { title: Pets, version: '1' }
+paths: {}
+components:
+  schemas:
+    Tag: { type: string }
+    Pet: { type: object, properties: { tag: { $ref: '#/components/schemas/Tag' } } }
+`,
+    )
+    await generate({
+      input: 'pets.yaml',
+      importExtension: '.ts',
+      components: { schemas: { output: 'src/schemas', split: true } },
+    })
+    expect(read('src/schemas/pet.ts').split('\n').slice(0, 3)).toStrictEqual([
+      "import * as z from 'zod'",
+      "import { TagSchema } from './tag.ts'",
+      '',
+    ])
+  })
+
+  it('writes the contract imports of the stubs and the client with it, under pathAlias', async () => {
+    await generate({
+      mode: 'contract',
+      importExtension: '.js',
+      pathAlias: '@/',
+      template: {},
+      client: { baseUrl: '/' },
+    })
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe(
+      "import { contract } from '@/contract.js'",
+    )
+    expect(read('src/handlers/index.ts')).toBe("export * from './posts.js'\n")
+    expect(read('src/lib/client.ts').split('\n')[4]).toBe(
+      "import { contract } from '@/contract.js'",
+    )
+  })
+
+  it('rewrites the imports of an existing handler file when it is set or unset, keeping the handlers', async () => {
+    await generate({})
+    const file = 'src/handlers/posts.ts'
+    fs.writeFileSync(
+      file,
+      read(file).replace("throw new ORPCError('NOT_IMPLEMENTED')", 'return []'),
+    )
+
+    await generate({ importExtension: '.js' })
+    expect(read(file).split('\n')[3]).toBe(
+      "import { CreatePostSchema, PostSchema } from '../components/index.js'",
+    )
+    expect(
+      read(file)
+        .split('\n')
+        .filter((line) => line.includes('return')),
+    ).toStrictEqual(['    return []'])
+
+    await generate({})
+    expect(read(file).split('\n')[3]).toBe(
+      "import { CreatePostSchema, PostSchema } from '../components'",
+    )
+    expect(
+      read(file)
+        .split('\n')
+        .filter((line) => line.includes('return')),
+    ).toStrictEqual(['    return []'])
+  })
+})
+
 describe('methods', () => {
   const FILES = `openapi: 3.1.0
 info: { title: Files, version: '1' }

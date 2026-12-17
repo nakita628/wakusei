@@ -18,15 +18,17 @@ import {
   isSchemasInContract,
   kindExportTypes,
   makeSchemasSpecifier,
+  makeSiblingSpecifier,
   schemasExportTypes,
 } from './layout.js'
 
 type File = { readonly path: string; readonly code: string }
 
-function makeBarrel(names: readonly string[]) {
+/** An `index.ts` re-exporting the modules `names`, whose imports take `extension`. */
+function makeBarrel(names: readonly string[], extension: WakuseiConfig['importExtension']) {
   return names
     .toSorted()
-    .map((name) => `export*from'./${name}'`)
+    .map((name) => `export*from'${makeSiblingSpecifier(name, extension)}'`)
     .join('\n')
 }
 
@@ -34,6 +36,7 @@ function writeSplitFiles(
   directory: string,
   declarations: readonly { readonly fileName: string; readonly code: string }[],
   imports: readonly ImportEntry[],
+  extension: WakuseiConfig['importExtension'],
 ): readonly File[] {
   if (declarations.length === 0) return []
   return [
@@ -43,7 +46,10 @@ function writeSplitFiles(
     })),
     {
       path: path.join(directory, 'index.ts'),
-      code: makeBarrel(declarations.map((declaration) => declaration.fileName)),
+      code: makeBarrel(
+        declarations.map((declaration) => declaration.fileName),
+        extension,
+      ),
     },
   ]
 }
@@ -101,7 +107,10 @@ export function removeStaleModules(
  * keep their own barrel and are left out — otherwise `src/schemas` next to
  * `src/parameters.ts` would write `src/index.ts`.
  */
-function makeComponentsBarrel(modules: readonly string[]): readonly File[] {
+function makeComponentsBarrel(
+  modules: readonly string[],
+  extension: WakuseiConfig['importExtension'],
+): readonly File[] {
   const dir = modules[0] === undefined ? undefined : path.dirname(modules[0])
   if (dir === undefined || modules.length < 2) return []
   const index = path.join(dir, 'index.ts')
@@ -112,7 +121,15 @@ function makeComponentsBarrel(modules: readonly string[]): readonly File[] {
   ) {
     return []
   }
-  return [{ path: index, code: makeBarrel(modules.map((module) => path.basename(module, '.ts'))) }]
+  return [
+    {
+      path: index,
+      code: makeBarrel(
+        modules.map((module) => path.basename(module, '.ts')),
+        extension,
+      ),
+    },
+  ]
 }
 
 /**
@@ -147,10 +164,18 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
   }
 
   const schemaFiles: readonly File[] = layout.schemas.split
-    ? writeSplitFiles(layout.schemas.file, declarations, [
-        ...libraryImports,
-        ...declarations.map((peer) => ({ name: peer.varName, from: `./${peer.fileName}` })),
-      ])
+    ? writeSplitFiles(
+        layout.schemas.file,
+        declarations,
+        [
+          ...libraryImports,
+          ...declarations.map((peer) => ({
+            name: peer.varName,
+            from: makeSiblingSpecifier(peer.fileName, config.importExtension),
+          })),
+        ],
+        config.importExtension,
+      )
     : declarations.length === 0
       ? []
       : [
@@ -174,6 +199,7 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
         target.file,
         makeComponentDeclarations(target.kind, components, adapter, kindOptions(target.kind)),
         [...libraryImports, ...schemaImports],
+        config.importExtension,
       )
     })
   // Two kinds configured into one file share it.
@@ -199,7 +225,10 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
     ...schemaFiles,
     ...splitFiles,
     ...componentFiles,
-    ...makeComponentsBarrel([...schemasModule, ...componentFiles.map((file) => file.path)]),
+    ...makeComponentsBarrel(
+      [...schemasModule, ...componentFiles.map((file) => file.path)],
+      config.importExtension,
+    ),
   ]
   const splitDirectories = [
     ...(layout.schemas.split ? [layout.schemas.file] : []),
