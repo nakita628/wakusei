@@ -987,7 +987,7 @@ export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{})
 
 export const getB=base.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
 `
-    expect(mergeProcedureBodies(existing, CODE)).toBe(`import {os} from '@orpc/server'
+    expect(mergeProcedureBodies(existing, CODE).code).toBe(`import {os} from '@orpc/server'
 import {db} from '../db'
 import {base} from '../orpc'
 
@@ -995,7 +995,7 @@ export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{re
 
 export const getB=base.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
 `)
-    expect(isCarriedWhole(existing, [mergeProcedureBodies(existing, CODE)])).toBe(true)
+    expect(isCarriedWhole(existing, [mergeProcedureBodies(existing, CODE).code])).toBe(true)
   })
 
   it('drops the ORPCError a stub threw once the stub takes a carried handler', () => {
@@ -1005,7 +1005,7 @@ export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{th
 `
     const existing = `export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{return 'b'})
 `
-    expect(mergeProcedureBodies(existing, code)).toBe(
+    expect(mergeProcedureBodies(existing, code).code).toBe(
       "import {os} from '@orpc/server'\n" +
         '\n' +
         "export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{return 'b'})\n",
@@ -1018,7 +1018,7 @@ import {auth} from '../auth'
 
 export const getB=os.use(auth).route({method:'GET',path:'/old'}).handler(async({input})=>{return 'b'}).callable()
 `
-    expect(mergeProcedureBodies(existing, CODE)).toBe(`import {os} from '@orpc/server'
+    expect(mergeProcedureBodies(existing, CODE).code).toBe(`import {os} from '@orpc/server'
 import {db} from '../db'
 import {auth} from '../auth'
 
@@ -1032,7 +1032,7 @@ export const getB=os.use(auth).route({method:'GET',path:'/b'}).handler(async({in
     const existing =
       "export const getB2=os.route({method:'GET',path:'/b'}).handler(async () => readB())\n" +
       "export const getB=os.route({method:'GET',path:'/-/b'}).handler(async () => readOther())\n"
-    expect(mergeProcedureBodies(existing, CODE)).toBe(
+    expect(mergeProcedureBodies(existing, CODE).code).toBe(
       CODE.replace(
         "path:'/b'}).handler(async({input})=>{})",
         "path:'/b'}).handler(async({input})=>readB())",
@@ -1043,7 +1043,7 @@ export const getB=os.use(auth).route({method:'GET',path:'/b'}).handler(async({in
   it('keeps a procedure the code already implements', () => {
     const existing =
       "export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{return 'other'})\n"
-    expect(mergeProcedureBodies(existing, CODE)).toBe(CODE)
+    expect(mergeProcedureBodies(existing, CODE).code).toBe(CODE)
   })
 
   it('brings only the specifiers the code does not bind yet, and no unused import', () => {
@@ -1055,7 +1055,7 @@ import {unused} from '../unused'
 
 export const getB=os.handler(async({input})=>{const row:Row=store.get(client);log.info(row);return db.b()})
 `
-    expect(mergeProcedureBodies(existing, CODE)).toBe(`import {os} from '@orpc/server'
+    expect(mergeProcedureBodies(existing, CODE).code).toBe(`import {os} from '@orpc/server'
 import {db} from '../db'
 import client,{cache as store} from '../db'
 import type {Row} from '../types'
@@ -1072,31 +1072,122 @@ export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{co
       mergeProcedureBodies(
         "import {db} from '../db'\nexport const getB=os.handler(async()=>{return db.b()})\n",
         'export const getB=os.handler(async()=>{})\n',
-      ),
+      ).code,
     ).toBe("import {db} from '../db'\n\nexport const getB=os.handler(async()=>{return db.b()})\n")
   })
 
-  it('brings no import of a module the generator owns', () => {
-    const existing = `import {os} from '@orpc/server'
+  it('brings an import of a module the generator owns too, joined to the one the code has', () => {
+    const existing = `import {os,ORPCError} from '@orpc/server'
 import * as z from 'zod'
 import {PostSchema} from '../components'
 
-export const getB=os.handler(async({input})=>{return z.parse(PostSchema,input)})
+export const getB=os.handler(async({input})=>{if(!input)throw new ORPCError('BAD_REQUEST');return z.parse(PostSchema,input)})
 `
-    expect(mergeProcedureBodies(existing, CODE, new Set(['../components']))).toBe(
-      CODE.replace(
-        "path:'/b'}).handler(async({input})=>{})",
-        "path:'/b'}).handler(async({input})=>{return z.parse(PostSchema,input)})",
-      ),
+    expect(mergeProcedureBodies(existing, CODE, new Set(['../components'])).code).toBe(
+      CODE.replace("import {os} from '@orpc/server'", "import {os,ORPCError} from '@orpc/server'")
+        .replace(
+          "import {db} from '../db'\n",
+          "import {db} from '../db'\nimport * as z from 'zod'\nimport {PostSchema} from '../components'\n",
+        )
+        .replace(
+          "path:'/b'}).handler(async({input})=>{})",
+          "path:'/b'}).handler(async({input})=>{if(!input)throw new ORPCError('BAD_REQUEST');return z.parse(PostSchema,input)})",
+        ),
     )
   })
 
+  it('imports a name the code binds otherwise under a name of its own, and reads that', () => {
+    const code = `import {os} from '@orpc/server'
+import {read} from '../list'
+
+export const getA=os.route({method:'GET',path:'/a'}).handler(async()=>{return read()})
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{})
+
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{})
+`
+    // `x.read` and the key `read:` name no binding; `{ read }` reads one.
+    const existing = `import {os} from '@orpc/server'
+import {read} from '../summary'
+import {format} from '../format'
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{const entry={read,name:x.read};return read(entry)})
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return {read:x.format(1)}})
+`
+    expect(mergeProcedureBodies(existing, code)).toStrictEqual({
+      code: `import {os} from '@orpc/server'
+import {read} from '../list'
+import {read as read2} from '../summary'
+
+export const getA=os.route({method:'GET',path:'/a'}).handler(async()=>{return read()})
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{const entry={read: read2,name:x.read};return read2(entry)})
+
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return {read:x.format(1)}})
+`,
+      conflicts: [],
+      carried: ['getB', 'getC'],
+    })
+  })
+
+  it('imports a name under one name of its own for every procedure that reads it', () => {
+    const code = `import {os} from '@orpc/server'
+import {read} from '../list'
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{})
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{})
+`
+    const existing = `import {os} from '@orpc/server'
+import read from '../summary'
+
+export const listB=os.route({method:'GET',path:'/b'}).handler(async()=>{return read()})
+export const listC=os.route({method:'GET',path:'/c'}).handler(async()=>{return read(1)})
+`
+    expect(mergeProcedureBodies(existing, code)).toStrictEqual({
+      code: `import {os} from '@orpc/server'
+import {read} from '../list'
+import read2 from '../summary'
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{return read2()})
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return read2(1)})
+`,
+      conflicts: [],
+      carried: ['listB', 'listC'],
+    })
+  })
+
+  it('carries no procedure whose name it cannot keep, and names it', () => {
+    const code = `import {os} from '@orpc/server'
+import {read} from '../list'
+
+const format = String
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{})
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{})
+`
+    // `getB` declares `read` itself; `getC` reads a helper of its file, which the code has
+    // another of.
+    const existing = `import {os} from '@orpc/server'
+import {read} from '../summary'
+
+const format = (value) => JSON.stringify(value)
+
+export const getB=os.route({method:'GET',path:'/b'}).handler(async()=>{const list=[1].map((read)=>read);return read(list)})
+export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return format(1)})
+`
+    expect(mergeProcedureBodies(existing, code)).toStrictEqual({
+      code,
+      conflicts: ['getB reads read', 'getC reads format'],
+      carried: [],
+    })
+  })
+
   it('answers the code as it is when either file does not parse, or nothing moves', () => {
-    expect(mergeProcedureBodies('export const = ;', CODE)).toBe(CODE)
-    expect(mergeProcedureBodies(CODE, 'export const = ;')).toBe('export const = ;')
-    expect(mergeProcedureBodies('export const getC=os.handler(async()=>{return 1})\n', CODE)).toBe(
-      CODE,
-    )
+    expect(mergeProcedureBodies('export const = ;', CODE).code).toBe(CODE)
+    expect(mergeProcedureBodies(CODE, 'export const = ;').code).toBe('export const = ;')
+    expect(
+      mergeProcedureBodies('export const getC=os.handler(async()=>{return 1})\n', CODE).code,
+    ).toBe(CODE)
   })
 })
 

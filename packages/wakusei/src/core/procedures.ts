@@ -18,7 +18,7 @@ import { makeLibraryImports } from '../helper/library.js'
 import type { OperationInfo } from '../helper/operations.js'
 import { makeOperationGroups, makeOperations } from '../helper/operations.js'
 import { mergeProcedureFile } from '../merge/index.js'
-import { carryMovedProcedures, resolveHandlerFiles } from './handler-files.js'
+import { carryMovedProcedures, HandlerMergeError, resolveHandlerFiles } from './handler-files.js'
 import type { Layout, WakuseiConfig } from './layout.js'
 import {
   isSchemasInContract,
@@ -70,7 +70,7 @@ function writeHandlerFiles(
   return Effect.gen(function* () {
     const handlerFiles = yield* resolveHandlerFiles(dir, groups)
     const { fileOf, existing } = handlerFiles
-    const { codes, kept } = carryMovedProcedures(
+    const { codes, kept, conflicts } = carryMovedProcedures(
       handlerFiles,
       new Map(
         [...groups].map(([group, operations]) => {
@@ -82,6 +82,11 @@ function writeHandlerFiles(
       ),
       managed,
     )
+    if (conflicts.length > 0) {
+      yield* new HandlerMergeError({
+        message: `cannot carry a handler into the file of its resource without a name it reads changing what it is; rename the import or move the handler by hand, then run again:\n${conflicts.map((conflict) => `  ${conflict}`).join('\n')}`,
+      })
+    }
     const files = [...groups.keys()].flatMap((group) => {
       const code = codes.get(group)
       return code === undefined ? [] : [{ name: fileOf.get(group) ?? `${group}.ts`, code }]

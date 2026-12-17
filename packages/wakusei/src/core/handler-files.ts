@@ -1,11 +1,19 @@
 import path from 'node:path'
 
-import { Effect } from 'effect'
+import { Data, Effect } from 'effect'
 
 import { readdir, readFile } from '../file/index.js'
 import type { OperationInfo } from '../helper/operations.js'
 import { makeResourceName } from '../helper/operations.js'
 import { isCarriedWhole, mergeProcedureBodies, procedureNames } from '../merge/index.js'
+
+/**
+ * A procedure of a second handler file cannot be carried into the file of its group without
+ * one of the names it reads changing what it is: the run stops before it writes a file.
+ */
+export class HandlerMergeError extends Data.TaggedError('HandlerMergeError')<{
+  readonly message: string
+}> {}
 
 /** The groups of the handlers directory and the file each is written to. */
 export type HandlerFiles = {
@@ -103,7 +111,9 @@ export function resolveHandlerFiles(
  * both `user-profiles` in kebab case), and only one of them is the group's. The imports the
  * procedures use come with them (`mergeProcedureBodies`).
  *
- * Answers the code of each group and the files no group takes that must not be deleted: a
+ * Answers the code of each group, the procedures that could not be carried without a name
+ * they read changing what it is (as `file → group file: what`), and the files no group takes
+ * that must not be deleted: a
  * second file of a group, or one that holds a procedure of the document, that still holds
  * what was not carried: one that does not parse, one with a statement that is no procedure,
  * and one whose procedure the file of the group implements otherwise or could not take
@@ -123,14 +133,34 @@ export function carryMovedProcedures(
     (files.groups.get(group) ?? []).some(
       (operation) => namesOf.get(file)?.has(operation.name) === true,
     )
-  const codes = new Map(
-    [...merged].map(([group, code]) => {
-      const own = files.fileOf.get(group)
-      const carried = [...files.existing]
-        .filter(([file]) => file !== own && holds(file, group))
-        .reduce((result, [, source]) => mergeProcedureBodies(source, result, managed), code)
-      return [group, carried] as const
-    }),
+  const carried = [...merged].map(([group, code]) => {
+    const own = files.fileOf.get(group)
+    // Each file is merged into what the one before left.
+    const steps: {
+      readonly file: string
+      readonly result: ReturnType<typeof mergeProcedureBodies>
+    }[] = []
+    for (const [file, source] of files.existing) {
+      if (file === own || !holds(file, group)) continue
+      steps.push({
+        file,
+        result: mergeProcedureBodies(source, steps.at(-1)?.result.code ?? code, managed),
+      })
+    }
+    return {
+      group,
+      code: steps.at(-1)?.result.code ?? code,
+      conflicts: steps.flatMap(({ file, result }) =>
+        result.conflicts.map((conflict) => `${file} → ${own ?? `${group}.ts`}: ${conflict}`),
+      ),
+      moved: steps.flatMap(({ file, result }) => result.carried.map((name) => ({ file, name }))),
+    }
+  })
+  const codes = new Map(carried.map((entry) => [entry.group, entry.code] as const))
+  // The procedures carried out of each file, by their name there.
+  const movedOut = Map.groupBy(
+    carried.flatMap((entry) => entry.moved),
+    (entry) => entry.file,
   )
   const groups = [...files.groups.keys()]
   const keys = new Set(groups.map(makeFileKey))
@@ -140,7 +170,14 @@ export function carryMovedProcedures(
     groups.some((group) => holds(file, group))
   const kept = [...files.existing]
     .filter(([file]) => !claimed.has(file) && isOfGroup(file))
-    .filter(([, code]) => !isCarriedWhole(code, [...codes.values()]))
+    .filter(
+      ([file, code]) =>
+        !isCarriedWhole(
+          code,
+          [...codes.values()],
+          new Set((movedOut.get(file) ?? []).map((entry) => entry.name)),
+        ),
+    )
     .map(([file]) => file)
-  return { codes, kept }
+  return { codes, kept, conflicts: carried.flatMap((entry) => entry.conflicts) }
 }
