@@ -157,6 +157,8 @@ export const postPetsId = os
 
 `params` and `query` are there when the operation has them, and `body` is required when the request body is.
 
+The JSON request body, and the output, are the schemas of `application/json`, or of a media type that differs from it only in case or in parameters (`application/json; charset=utf-8`), as oRPC reads a body. A `+json` type such as `application/problem+json` is not read: oRPC takes such a body as a file, not as JSON.
+
 ## Examples
 
 [`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.

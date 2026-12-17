@@ -30,7 +30,7 @@ export type OperationInfo = {
   readonly requestBody: RequestBody | undefined
   readonly successStatus: number
   readonly successDescription: string | undefined
-  /** The success response's `application/json` schema. */
+  /** The schema of the success response's JSON media type (see {@link getJsonSchema}). */
   readonly output: Schema | undefined
 }
 
@@ -77,9 +77,26 @@ function makeSuccessDescription(response: Responses | undefined) {
   return ['OK', 'Created', 'No Content'].includes(description) ? undefined : description
 }
 
-/** `application/json`'s schema, for a request body or a response. */
+/**
+ * Whether a media type is the one oRPC parses a body as JSON for: `application/json`, in any
+ * case and with any parameters (`application/json; charset=utf-8`). A `+json` type
+ * (`application/problem+json`) is not: oRPC reads its body as a file.
+ */
+function isJsonMediaType(mediaType: string) {
+  return mediaType.split(';')[0]?.trim().toLowerCase() === 'application/json'
+}
+
+/**
+ * The schema of the JSON media type of `content`, for a request body, a response or a
+ * parameter: `application/json`, else the first media type that is `application/json` with
+ * parameters or in another case.
+ */
 export function getJsonSchema(content: { readonly [k: string]: unknown } | undefined) {
-  const media = content?.['application/json']
+  const key =
+    content !== undefined && 'application/json' in content
+      ? 'application/json'
+      : Object.keys(content ?? {}).find(isJsonMediaType)
+  const media = key === undefined ? undefined : content?.[key]
   if (typeof media !== 'object' || media === null || !('schema' in media)) return undefined
   const schema: Schema | undefined = media.schema ?? undefined
   return schema

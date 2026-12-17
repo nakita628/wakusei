@@ -325,6 +325,100 @@ describe('a body that has no properties, next to parameters', () => {
   })
 })
 
+describe('the JSON media type of a body or a response', () => {
+  const NEW_PET = {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string', minLength: 1 } },
+  }
+  const NO_CONTENT = { '204': { description: 'No Content' } }
+  const make = (requestBody: unknown, responses: unknown = NO_CONTENT) => {
+    const document = {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: { '/pets': { post: { requestBody, responses } } },
+    }
+    return makeOperations(document as never)
+  }
+  const ROUTE = 'meta(openapi({method:"POST",path:"/pets",successStatus:204}))'
+  const INPUT = '.input(z.object({name:z.string().min(1)}))'
+
+  it.each([
+    ['application/json; charset=utf-8'],
+    ['application/json;charset=UTF-8'],
+    ['Application/JSON'],
+  ])('reads a body of %s as application/json, in both modes', (mediaType) => {
+    const ops = make({ required: true, content: { [mediaType]: { schema: NEW_PET } } })
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const postPets=os.${ROUTE}${INPUT}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={postPets:oc.${ROUTE}${INPUT}} as const`,
+    )
+  })
+
+  it('reads a body of a referenced request body with a charset', () => {
+    const document = {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: {
+        '/pets': {
+          post: {
+            requestBody: { $ref: '#/components/requestBodies/NewPet' },
+            responses: { '204': { description: 'No Content' } },
+          },
+        },
+      },
+      components: {
+        requestBodies: {
+          NewPet: {
+            required: true,
+            content: { 'application/json; charset=utf-8': { schema: NEW_PET } },
+          },
+        },
+      },
+    }
+    expect(makeContract(makeOperations(document as never), context)).toBe(
+      `export const contract={postPets:oc.${ROUTE}${INPUT}} as const`,
+    )
+  })
+
+  it('takes application/json before a media type with parameters', () => {
+    const ops = make({
+      required: true,
+      content: {
+        'application/json; charset=utf-8': { schema: { type: 'string' } },
+        'application/json': { schema: NEW_PET },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={postPets:oc.${ROUTE}${INPUT}} as const`,
+    )
+  })
+
+  it('reads the output of a response with a charset', () => {
+    const ops = make(undefined, {
+      '200': {
+        description: 'OK',
+        content: { 'application/json; charset=utf-8': { schema: NEW_PET } },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets"})).output(z.object({name:z.string().min(1)}))} as const',
+    )
+  })
+
+  it.each([['text/plain'], ['application/problem+json']])(
+    'reads no body of %s, which oRPC does not parse as JSON',
+    (mediaType) => {
+      const ops = make({ required: true, content: { [mediaType]: { schema: NEW_PET } } })
+      expect(makeContract(ops, context)).toBe(
+        `export const contract={postPets:oc.${ROUTE}} as const`,
+      )
+    },
+  )
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(
