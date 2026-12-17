@@ -9,9 +9,15 @@ import { isRemoteInput, readConfig } from '../config/index.js'
 /** Extensions a change has to carry to be worth regenerating for. */
 const INPUT_EXTENSIONS = ['.yaml', '.yml', '.json', '.tsp'] as const
 
-/** The line a finished run reports, in one-shot and config mode alike. */
-export function makeReport(config: Config) {
-  return `🪐 wakusei: ${config.input} → ${config.output} (${config.mode}, ${config.schema}) ✅`
+/**
+ * The lines a finished run reports, in one-shot and config mode alike: what it generated,
+ * then each of its warnings.
+ */
+export function makeReport(config: Config, warnings: readonly string[]) {
+  return [
+    `🪐 wakusei: ${config.input} → ${config.output} (${config.mode}, ${config.schema}) ✅`,
+    ...warnings.map((warning) => `⚠️ ${warning}`),
+  ].join('\n')
 }
 
 /**
@@ -27,8 +33,8 @@ export function runConfigPass(configPath: string, reload: boolean) {
   return Effect.gen(function* () {
     const config = yield* readConfig(configPath, reload)
     const { orpc } = yield* Effect.promise(() => import('../core/index.js'))
-    yield* orpc(config)
-    return { config, report: makeReport(config) }
+    const { warnings } = yield* orpc(config)
+    return { config, report: makeReport(config, warnings) }
   })
 }
 

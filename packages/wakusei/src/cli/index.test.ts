@@ -97,6 +97,24 @@ export const getPing = os
 `)
   })
 
+  it('reports each operation it skips, after what it generated', async () => {
+    const dir = useTmpDir({
+      'openapi.yaml': `${SPEC}    options:
+      responses:
+        '204': { description: Allowed methods }
+`,
+    })
+
+    const result = await runCli(['openapi.yaml', '-o', 'api.ts'])
+
+    expect(result).toStrictEqual({
+      ok: true,
+      stdout: `🪐 wakusei: ${path.join(dir, 'openapi.yaml')} → api.ts (contract, zod) ✅
+⚠️ skipped OPTIONS /ping, which an oRPC route cannot declare`,
+      stderr: '',
+    })
+  })
+
   it.each([['--config'], ['-c']])('runs the config file named by %s', async (flag) => {
     useTmpDir({
       'spec/openapi.yaml': SPEC,

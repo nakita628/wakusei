@@ -130,6 +130,15 @@ export const getOrpc = os
 export * from './orpc'
 ```
 
+### Operations
+
+Each operation of the document is a procedure, named after its method and path (`getFilesId`), in both modes. A `head` operation is routed as `HEAD`: with oRPC's [HEAD Method Plugin](https://orpc.dev/docs/plugins/head-method), which answers HEAD with the GET procedure of the path, it takes precedence over that. An oRPC route cannot declare OPTIONS or TRACE, so those operations are left out, and the run names each one after what it generated:
+
+```text
+🪐 wakusei: openapi.yaml → api.ts (contract, zod) ✅
+⚠️ skipped OPTIONS /files/{id}, which an oRPC route cannot declare
+```
+
 ### Procedure Input
 
 Path, query and header parameters and the request body make up the input of a procedure, in both modes:
@@ -137,7 +146,7 @@ Path, query and header parameters and the request body make up the input of a pr
 - A body alone is the input as it is.
 - Parameters alone are one object, a field per parameter.
 - Parameters next to an object body are one object too: the properties of the body join the parameters.
-- Header parameters, query parameters of a method other than GET (oRPC's compact input reads the query of GET and HEAD only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`):
+- Header parameters, query parameters of a method other than GET and HEAD (oRPC's compact input reads the query of those only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`):
 
 ```ts
 export const postPetsId = os
