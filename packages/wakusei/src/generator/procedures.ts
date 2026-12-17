@@ -9,7 +9,7 @@ import {
 
 import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
-import type { OperationInfo } from '../helper/operations.js'
+import type { OperationInfo, SuccessResponse } from '../helper/operations.js'
 import { getBodySchema, getJsonSchema } from '../helper/operations.js'
 
 type ProcedureContext = {
@@ -100,7 +100,11 @@ function makeFormExpression(schema: Schema, context: ProcedureContext) {
 /**
  * The route of an operation, as OpenAPI metadata: the builders of oRPC 2 have no `.route`.
  */
-function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetailed: boolean) {
+function makeRoute(
+  operation: OperationInfo,
+  prefix: string | undefined,
+  structure: { readonly isDetailedInput: boolean; readonly isDetailedOutput: boolean },
+) {
   const parts = [
     `method:${JSON.stringify(operation.method.toUpperCase())}`,
     `path:${JSON.stringify(prefix === undefined ? operation.path : `${prefix}${operation.path}`)}`,
@@ -117,11 +121,15 @@ function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetai
       ? [`description:${JSON.stringify(operation.description)}`]
       : []),
     ...(operation.deprecated === true ? ['deprecated:true'] : []),
-    ...(operation.successStatus === 200 ? [] : [`successStatus:${operation.successStatus}`]),
-    ...(operation.successDescription === undefined
+    // A detailed output says its statuses, and their descriptions, itself.
+    ...(structure.isDetailedOutput || operation.successStatus === 200
+      ? []
+      : [`successStatus:${operation.successStatus}`]),
+    ...(structure.isDetailedOutput || operation.successDescription === undefined
       ? []
       : [`successDescription:${JSON.stringify(operation.successDescription)}`]),
-    ...(isDetailed ? ['inputStructure:"detailed"'] : []),
+    ...(structure.isDetailedInput ? ['inputStructure:"detailed"'] : []),
+    ...(structure.isDetailedOutput ? ['outputStructure:"detailed"'] : []),
   ]
   return `.meta(openapi({${parts.join(',')}}))`
 }
@@ -138,7 +146,7 @@ function isIgnoredHeader(parameter: Parameter) {
  * A parameter carries either `schema` or a `content` map; without either it accepts
  * anything rather than leaving the generator a hole.
  */
-function makeParameterSchema(parameter: Parameter): Schema {
+function makeParameterSchema(parameter: Pick<Parameter, 'schema' | 'content'>): Schema {
   return parameter.schema ?? getJsonSchema(parameter.content) ?? {}
 }
 
@@ -146,7 +154,7 @@ function makeParameterSchema(parameter: Parameter): Schema {
  * The parameter's own `style`, `explode` and `allowEmptyValue`, which decide how its text is
  * split; a `style` schema-truth does not read is left out, as oas-truth's builder does.
  */
-function makeParameterOptions(parameter: Parameter) {
+function makeParameterOptions(parameter: Pick<Parameter, 'style' | 'explode' | 'allowEmptyValue'>) {
   return {
     ...(parameter.style !== undefined &&
       isParamStyle(parameter.style) && { style: parameter.style }),
@@ -306,13 +314,66 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
   }
 }
 
-function makeChain(operation: OperationInfo, context: ProcedureContext) {
-  const output =
-    operation.output === undefined
+/** Whether one of the headers of `response` is required. */
+function hasRequiredHeader(response: SuccessResponse) {
+  return response.headers.some(({ header }) => header.required === true)
+}
+
+/**
+ * Whether the output is oRPC's detailed one, `{ status, headers, body }` per 2xx response:
+ * when the operation has several, or one with a required header. The compact output, the
+ * body alone at one status, cannot say either.
+ */
+function isDetailedOutput(operation: OperationInfo) {
+  return operation.successResponses.length > 1 || operation.successResponses.some(hasRequiredHeader)
+}
+
+/**
+ * The procedure's output: the body of its success response, or, when the output is detailed
+ * (see {@link isDetailedOutput}), a union of each 2xx response's `status` (with its
+ * description, for a document generated back), `headers` (read from their text, as header
+ * parameters are) and `body`.
+ */
+function makeOutput(operation: OperationInfo, context: ProcedureContext) {
+  if (!isDetailedOutput(operation)) {
+    return operation.output === undefined
       ? ''
       : `.output(${makeSchemaExpression(operation.output, context)})`
+  }
+  const adapter = makeAdapter(context.lib)
+  const library = getLibrary(context.lib)
+  const members = operation.successResponses.map((response) => {
+    const status = adapter.toExpression({
+      const: response.status,
+      ...(response.description !== undefined && { description: response.description }),
+    })
+    const headers = response.headers.map(({ name, header }) =>
+      library.field(
+        name,
+        adapter.toExpression(makeParameterSchema(header), 'header', makeParameterOptions(header)),
+        header.required === true,
+      ),
+    )
+    return library.object([
+      library.field('status', status, true),
+      ...(headers.length > 0
+        ? [library.field('headers', library.object(headers), hasRequiredHeader(response))]
+        : []),
+      ...(response.body === undefined
+        ? []
+        : [library.field('body', makeSchemaExpression(response.body, context), true)]),
+    ])
+  })
+  return `.output(${library.union(members)})`
+}
+
+function makeChain(operation: OperationInfo, context: ProcedureContext) {
   const input = makeInput(operation, context)
-  return `${makeRoute(operation, context.prefix, input.isDetailed)}${input.code}${output}`
+  const route = makeRoute(operation, context.prefix, {
+    isDetailedInput: input.isDetailed,
+    isDetailedOutput: isDetailedOutput(operation),
+  })
+  return `${route}${input.code}${makeOutput(operation, context)}`
 }
 
 /** `@orpc/server` procedures, each with a stub handler for the merge to fill. */

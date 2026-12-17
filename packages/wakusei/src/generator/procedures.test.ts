@@ -849,6 +849,109 @@ describe('header parameters and form bodies', () => {
   })
 })
 
+describe('several 2xx responses, or one with a required header', () => {
+  const PET = { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } }
+  const INT =
+    "z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())"
+
+  it('describe the output per status, with its headers and body, in both modes', () => {
+    const ops = operationsOf({
+      '/planets/{id}': {
+        put: {
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '201': {
+              description: 'Created',
+              headers: { Location: { required: true, schema: { type: 'string' } } },
+              content: PET,
+            },
+            '200': { description: 'Updated', content: PET },
+            '404': { description: 'No such planet', content: PET },
+          },
+        },
+      },
+    })
+    const chain =
+      'meta(openapi({method:"PUT",path:"/planets/{id}",outputStructure:"detailed"})).input(z.object({id:z.string()})).output(z.union([z.object({status:z.literal(200).meta({description:"Updated"}),body:PetSchema}),z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string()}),body:PetSchema})]))'
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const putPlanetsId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={putPlanetsId:oc.${chain}} as const`,
+    )
+  })
+
+  it('is one object for one 2xx response with a required header, read from text, of a component', () => {
+    const document = {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: {
+        '/pets': {
+          get: {
+            responses: {
+              '200': {
+                description: 'OK',
+                headers: {
+                  'X-Rate-Limit': { $ref: '#/components/headers/RateLimit' },
+                  'X-Trace': { schema: { type: 'string' } },
+                  'Content-Type': { required: true, schema: { type: 'string' } },
+                },
+                content: PET,
+              },
+            },
+          },
+        },
+      },
+      components: { headers: { RateLimit: { required: true, schema: { type: 'integer' } } } },
+    }
+    expect(makeContract(makeOperations(document as never), context)).toBe(
+      `export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",outputStructure:"detailed"})).output(z.object({status:z.literal(200).meta({description:"OK"}),headers:z.object({"x-rate-limit":${INT},"x-trace":z.string().exactOptional()}),body:PetSchema}))} as const`,
+    )
+  })
+
+  it('leaves the body out of a response without content, and keeps one of another media type', () => {
+    const ops = operationsOf({
+      '/pets': {
+        put: {
+          responses: {
+            '200': {
+              description: 'Replaced',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '204': { description: 'Unchanged' },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, { ...context, lib: 'valibot' })).toBe(
+      'export const contract={putPets:oc.meta(openapi({method:"PUT",path:"/pets",outputStructure:"detailed"})).output(v.union([v.object({status:v.pipe(v.literal(200),v.description("Replaced")),body:v.any()}),v.object({status:v.pipe(v.literal(204),v.description("Unchanged"))})]))} as const',
+    )
+    expect(makeContract(ops, { ...context, lib: 'arktype' })).toBe(
+      'export const contract={putPets:oc.meta(openapi({method:"PUT",path:"/pets",outputStructure:"detailed"})).output(type({status:type("200").describe("Replaced"),body:type("unknown")}).or(type({status:type("204").describe("Unchanged")})))} as const',
+    )
+  })
+
+  it('keeps the compact output for one 2xx response whose headers are all optional', () => {
+    const ops = operationsOf({
+      '/pets': {
+        get: {
+          responses: {
+            '200': {
+              description: 'Pets',
+              headers: { 'X-Trace': { schema: { type: 'string' } } },
+              content: PET,
+            },
+            '404': { description: 'None' },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",successDescription:"Pets"})).output(PetSchema)} as const',
+    )
+  })
+})
+
 describe('the operationId of an operation', () => {
   it('is in the route after the path, in both modes, while the name stays that of method and path', () => {
     const ops = operationsOf({
