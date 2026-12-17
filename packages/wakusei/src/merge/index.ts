@@ -240,9 +240,17 @@ function argumentsSpan(call: CallExpression | undefined) {
 }
 
 /**
+ * The bodies of a stub as the generator writes them, read without whitespace and `;` and
+ * with `'` for `"`: one that throws `NOT_IMPLEMENTED`, and the empty block of earlier versions.
+ */
+const STUB_BODIES: ReadonlySet<string> = new Set(
+  ['{ throw new ORPCError("NOT_IMPLEMENTED") }', '{}'].map((body) => body.replaceAll(' ', '')),
+)
+
+/**
  * Whether `.handler(...)` still holds the stub the generator writes: one function whose
- * body is an empty block. An expression body (`async () => read()`), a reference to a
- * function (`myHandler`) and a block with as much as a comment in it are the user's.
+ * body is a stub's (`STUB_BODIES`). An expression body (`async () => read()`), a reference to
+ * a function (`myHandler`) and a block with as much as a comment in it are the user's.
  */
 function isStubHandler(code: string, call: CallExpression) {
   if (call.arguments.length !== 1) return call.arguments.length === 0
@@ -251,7 +259,10 @@ function isStubHandler(code: string, call: CallExpression) {
     arg?.type === 'ArrowFunctionExpression' || arg?.type === 'FunctionExpression'
       ? arg.body
       : undefined
-  return body?.type === 'BlockStatement' && textOf(code, body).replaceAll(/\s/gu, '') === '{}'
+  return (
+    body?.type === 'BlockStatement' &&
+    STUB_BODIES.has(textOf(code, body).replaceAll(/[\s;]/gu, '').replaceAll("'", '"'))
+  )
 }
 
 /** What a stub takes, as the generator and a formatter write it, without whitespace. */
@@ -309,8 +320,11 @@ function extractCustomization(source: Source, procedure: Procedure): Customizati
     })
   const root = rootOf(procedure)
   const rootText = root === undefined ? undefined : textOf(code, root)
+  // The `;` that ends the statement is no call of the user's.
   const postHandler =
-    handlerCall === undefined ? '' : code.slice(handlerCall.end, procedure.statement.end).trimEnd()
+    handlerCall === undefined
+      ? ''
+      : code.slice(handlerCall.end, procedure.statement.end).replace(/\s*;?\s*$/u, '')
   return {
     root:
       rootText === undefined ||
@@ -760,11 +774,8 @@ export function mergeProcedureBodies(
   const used = identifierNames(moved.map((entry) => entry.text).join('\n'))
   const bound = importedNames(file)
   const wanted = new Set([...used].filter((name) => !bound.has(name)))
-  const isOwned = (specifier: string) =>
-    managed.has(specifier) ||
-    GENERATED_PACKAGES.some((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`))
   const imports = importsOf(existingFile)
-    .filter((decl) => !isOwned(decl.source.value))
+    .filter((decl) => !isOwnedModule(decl.source.value, managed))
     .flatMap((decl) => importOf(existingFile, decl, wanted) ?? [])
   const body = moved
     .toSorted((a, b) => b.statement.start - a.statement.start)
@@ -773,11 +784,44 @@ export function mergeProcedureBodies(
         `${text.slice(0, entry.statement.start)}${entry.text}${text.slice(entry.statement.end)}`,
       code,
     )
-  if (imports.length === 0) return body
   const end = importsOf(file).at(-1)?.end
-  return end === undefined
-    ? `${imports.join('\n')}\n\n${body}`
-    : `${body.slice(0, end)}\n${imports.join('\n')}${body.slice(end)}`
+  const carried =
+    imports.length === 0
+      ? body
+      : end === undefined
+        ? `${imports.join('\n')}\n\n${body}`
+        : `${body.slice(0, end)}\n${imports.join('\n')}${body.slice(end)}`
+  // A stub that took a handler no longer reads the `ORPCError` it threw.
+  return pruneImports(parse(carried), managed)
+}
+
+/**
+ * The code of `source` without what nothing reads of its imports of a module the generator
+ * owns (`managed` lists the project modules it does): a declaration left with no specifier
+ * goes with its line break, and a side-effect import stays.
+ */
+function pruneImports(source: Source, managed: ReadonlySet<string>) {
+  if (source.errors.length > 0) return source.code
+  const imports = importsOf(source)
+  // The code with each import blanked out, so that only what reads a name is left of it.
+  const rest = imports.reduce(
+    (text, decl) =>
+      `${text.slice(0, decl.start)}${' '.repeat(decl.end - decl.start)}${text.slice(decl.end)}`,
+    source.code,
+  )
+  const read = identifierNames(rest)
+  return imports.toReversed().reduce((text, decl) => {
+    if (
+      !isOwnedModule(decl.source.value, managed) ||
+      decl.specifiers.every((specifier) => read.has(specifier.local.name))
+    ) {
+      return text
+    }
+    const kept = importOf(source, decl, read)
+    if (kept !== undefined) return `${text.slice(0, decl.start)}${kept}${text.slice(decl.end)}`
+    const lineEnd = text.indexOf('\n', decl.end)
+    return `${text.slice(0, decl.start)}${text.slice(lineEnd === -1 ? decl.end : lineEnd + 1)}`
+  }, source.code)
 }
 
 /** A statement as it reads whatever its formatting: its text without whitespace and `;`. */
