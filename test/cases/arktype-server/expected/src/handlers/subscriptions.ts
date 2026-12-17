@@ -20,6 +20,7 @@ export const postSubscriptions = os
     }),
   )
   .output(type({ email: 'string', weekly: 'boolean' }))
+  .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } })
   .handler(async ({ input }) => {
     return { email: input.email, weekly: input.weekly ?? false }
   })

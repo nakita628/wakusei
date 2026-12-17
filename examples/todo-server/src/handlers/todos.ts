@@ -40,6 +40,7 @@ export const patchTodosId = os
   .meta(openapi({ method: 'PATCH', path: '/todos/{id}', successDescription: 'The updated todo' }))
   .input(z.object({ id: z.string(), done: z.boolean() }))
   .output(TodoSchema)
+  .errors({ NOT_FOUND: { message: 'No such todo' } })
   .handler(async ({ input }) => {
     const todo = { ...getTodo(input.id), done: input.done }
     todos.set(todo.id, todo)

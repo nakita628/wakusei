@@ -14,7 +14,9 @@ export const postPosts = os.handler(async ({ input }) => {
   return { id: 1, title: input.title, status: 'draft' }
 })
 
-export const getPostsPostId = os.handler(async ({ input }) => {
+// The document's 404, thrown through the typed constructor the generated `.errors()` gives.
+export const getPostsPostId = os.handler(async ({ input, errors }) => {
+  if (input.postId > 100) throw errors.NOT_FOUND({ data: { message: `No post ${input.postId}` } })
   return {
     id: input.postId,
     title: 'post',

@@ -7,6 +7,7 @@ import {
   schemaRefToName,
 } from 'oas-truth'
 
+import { getErrorCode } from '../helper/errors.js'
 import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
 import type { OperationInfo, SuccessResponse } from '../helper/operations.js'
@@ -366,13 +367,36 @@ function makeOutput(operation: OperationInfo, context: ProcedureContext) {
   return `.output(${library.union(members)})`
 }
 
+/**
+ * The procedure's typed errors: one per 4xx and 5xx response, under the code oRPC answers its
+ * status with (`NOT_FOUND` for 404, see {@link getErrorCode}). Its `message` is the
+ * description of the response, which a document generated back describes the response with,
+ * and its `data` the JSON body. A status no code answers with (423) has none.
+ */
+function makeErrors(operation: OperationInfo, context: ProcedureContext) {
+  const entries = operation.errorResponses.flatMap((response) => {
+    const code = getErrorCode(response.status)
+    if (code === undefined) return []
+    const fields = [
+      ...(response.description === undefined
+        ? []
+        : [`message:${JSON.stringify(response.description)}`]),
+      ...(response.body === undefined
+        ? []
+        : [`data:${makeSchemaExpression(response.body, context)}`]),
+    ]
+    return [`${code}:{${fields.join(',')}}`]
+  })
+  return entries.length === 0 ? '' : `.errors({${entries.join(',')}})`
+}
+
 function makeChain(operation: OperationInfo, context: ProcedureContext) {
   const input = makeInput(operation, context)
   const route = makeRoute(operation, context.prefix, {
     isDetailedInput: input.isDetailed,
     isDetailedOutput: isDetailedOutput(operation),
   })
-  return `${route}${input.code}${makeOutput(operation, context)}`
+  return `${route}${input.code}${makeOutput(operation, context)}${makeErrors(operation, context)}`
 }
 
 /** `@orpc/server` procedures, each with a stub handler for the merge to fill. */

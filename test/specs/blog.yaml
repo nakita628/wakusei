@@ -36,6 +36,10 @@ paths:
       operationId: getPost
       responses:
         '200': { $ref: '#/components/responses/PostFound' }
+        # 4xx and 5xx responses are typed errors, under the code oRPC answers the status with.
+        '404':
+          description: No such post
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     # Routed as HEAD; no overlay body, so it stays the stub that answers 501.
     head:
       responses: { '200': { description: The post exists } }
@@ -48,6 +52,12 @@ paths:
             description: Updated,
             content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } },
           }
+        # Without a JSON body, the one of a +json media type is the error's data.
+        '409':
+          description: Edited since
+          content:
+            application/problem+json:
+              schema: { type: object, required: [title], properties: { title: { type: string } } }
     # Properties checked together (minProperties): the body stays apart from the path parameter.
     patch:
       requestBody:
@@ -67,9 +77,10 @@ paths:
             content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } },
           }
     # A query parameter of a method other than GET: kept apart, as oRPC reads it there.
+    # 423 has no code in oRPC's COMMON_ERROR_STATUSES: the run skips it and says so.
     delete:
       parameters: [{ name: cascade, in: query, schema: { type: boolean } }]
-      responses: { '204': { description: No Content } }
+      responses: { '204': { description: No Content }, '423': { description: Locked } }
   /posts/{postId}/ratings:
     put:
       parameters:
@@ -134,6 +145,8 @@ paths:
           description: OK
           content:
             'application/json; charset=utf-8': { schema: { $ref: '#/components/schemas/User' } }
+        # No body: the error has no data. The overlay's helper throws it as a plain ORPCError.
+        '404': { description: No such user }
   /me:
     get:
       parameters:
@@ -170,6 +183,7 @@ paths:
                 type: object
                 required: [email, weekly]
                 properties: { email: { type: string }, weekly: { type: boolean } }
+        '503': { description: Mail is down }
   /tree:
     get:
       responses:
@@ -178,6 +192,8 @@ paths:
             description: OK,
             content: { application/json: { schema: { $ref: '#/components/schemas/Node' } } },
           }
+        # default names no status: no error is written for it.
+        default: { $ref: '#/components/responses/BadRequest' }
 webhooks:
   postPublished:
     post:

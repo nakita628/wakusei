@@ -3,6 +3,7 @@ import type {
   ExportNamedDeclaration,
   ImportDeclaration,
   Node,
+  ObjectExpression,
   Program,
 } from 'oxc-parser'
 
@@ -11,7 +12,9 @@ import { descendantsWhere, parseSource, textOf, walk } from '../helper/syntax.js
 /**
  * The chain calls the generator writes; any other call (`.use()`, `.errors()`) is re-inserted
  * before the one it preceded. The route is `.meta(openapi(...))`; `.route(...)` is what a
- * file written for oRPC 1 has.
+ * file written for oRPC 1 has. The generator writes an `.errors()` too, the document's errors,
+ * but one of the user's is theirs: it is kept without the codes the generator's names (see
+ * {@link withoutGeneratedErrors}).
  */
 const GENERATED_METHODS: ReadonlySet<string> = new Set([
   'route',
@@ -85,7 +88,8 @@ type Customization = {
   readonly handler: Handler | undefined
   /**
    * The calls the generator does not write between its own (`.use(...)`, `.errors({...})`), as
-   * written, each with the generated call it stood before.
+   * written, each with the generated call it stood before. An `.errors()` comes without the
+   * codes the generator writes for the procedure (see {@link withoutGeneratedErrors}).
    */
   readonly calls: readonly { readonly text: string; readonly beforeMethod: string }[]
   /** Whatever follows `.handler(...)` (`.callable()`, `.actionable()`, …). */
@@ -156,19 +160,57 @@ function procedures(source: Source): readonly Procedure[] {
   return source.program.body.flatMap((statement) => procedureOf(statement) ?? [])
 }
 
+/** The codes the `.errors({...})` of a chain name, the document's errors in a generated one. */
+function declaredErrorCodes(procedure: Procedure): ReadonlySet<string> {
+  return new Set(
+    procedure.calls.flatMap((entry) => {
+      const object = entry.call.arguments[0]
+      return entry.method === 'errors' && object?.type === 'ObjectExpression'
+        ? object.properties.flatMap((property) => propertyName(property) ?? [])
+        : []
+    }),
+  )
+}
+
+/**
+ * The codes of the errors each procedure of the generated files `codes` declares, by its name,
+ * which is one procedure's across them all: what the merge takes out of an `.errors()` of the
+ * user's (see {@link mergeProcedureBodies}).
+ */
+export function generatedErrorCodes(
+  codes: readonly string[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  return new Map(
+    codes.flatMap((code) =>
+      procedures(parse(code)).map(
+        (procedure) => [procedure.name, declaredErrorCodes(procedure)] as const,
+      ),
+    ),
+  )
+}
+
+/**
+ * The name of a property of an object literal, when it is written as one (`code`, `'code'`);
+ * `undefined` for a computed key (`[key]`) and a spread (`...rest`).
+ */
+function propertyName(property: ObjectExpression['properties'][number]) {
+  if (property.type !== 'Property' || property.computed) return undefined
+  if (property.key.type === 'Identifier') return property.key.name
+  return property.key.type === 'Literal' && typeof property.key.value === 'string'
+    ? property.key.value
+    : undefined
+}
+
 /** The text of the property `name` of an object literal, when it is a string literal. */
 function stringProperty(object: Node, name: string) {
   if (object.type !== 'ObjectExpression') return undefined
-  const value = object.properties.flatMap((property) => {
-    if (property.type !== 'Property' || property.computed) return []
-    const key =
-      property.key.type === 'Identifier'
-        ? property.key.name
-        : property.key.type === 'Literal'
-          ? property.key.value
-          : undefined
-    return key === name && property.value.type === 'Literal' ? [property.value.value] : []
-  })[0]
+  const value = object.properties.flatMap((property) =>
+    property.type === 'Property' &&
+    propertyName(property) === name &&
+    property.value.type === 'Literal'
+      ? [property.value.value]
+      : [],
+  )[0]
   return typeof value === 'string' ? value : undefined
 }
 
@@ -294,7 +336,55 @@ function rootOf(procedure: Procedure) {
   return callee?.type === 'MemberExpression' ? callee.object : undefined
 }
 
-function extractCustomization(source: Source, procedure: Procedure): Customization {
+/**
+ * What stands before the first element of a list, or after the comma that ends the one
+ * before: whitespace and comments, then that comma. The comma alone is the second group's.
+ */
+const SEPARATOR = /^((?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n|$))*),/u
+
+/**
+ * An `.errors({...})` of the user's, whose name starts at `from`, as the merge writes it
+ * again: without the properties that name a code of `codes`, the errors the generator writes
+ * for the procedure in an `.errors()` of its own, from the document, which wins. `undefined`
+ * when no property is left. A call that names none of them, or whose argument is no object
+ * literal (`.errors(shared)`), is kept as written. A property kept comes with what stands
+ * before it, its comments.
+ */
+function withoutGeneratedErrors(
+  code: string,
+  call: CallExpression,
+  from: number,
+  codes: ReadonlySet<string>,
+) {
+  const object = call.arguments.length === 1 ? call.arguments[0] : undefined
+  const isGenerated = (property: ObjectExpression['properties'][number]) => {
+    const name = propertyName(property)
+    return name !== undefined && codes.has(name)
+  }
+  if (object?.type !== 'ObjectExpression' || !object.properties.some(isGenerated)) {
+    return `.${code.slice(from, call.end)}`
+  }
+  const { properties } = object
+  if (properties.every(isGenerated)) return undefined
+  const kept = properties.flatMap((property, index) =>
+    isGenerated(property)
+      ? []
+      : [
+          `${code.slice(properties[index - 1]?.end ?? object.start + 1, property.start).replace(SEPARATOR, '$1')}${textOf(code, property)}`,
+        ],
+  )
+  // What stands after the last property, its comma aside: a comment that ends the object.
+  const rest = code
+    .slice(properties.at(-1)?.end ?? object.start + 1, object.end - 1)
+    .replace(SEPARATOR, '$1')
+  return `.${code.slice(from, object.start)}{${kept.join(',')}${rest}}${code.slice(object.end, call.end)}`
+}
+
+function extractCustomization(
+  source: Source,
+  procedure: Procedure,
+  errorCodes: ReadonlySet<string> = new Set(),
+): Customization {
   const { code } = source
   const handlerCall = findCall(procedure, 'handler')
   const first = procedure.calls.findIndex((entry) => isGeneratedMethod(entry.method))
@@ -312,12 +402,11 @@ function extractCustomization(source: Source, procedure: Procedure): Customizati
       ) {
         return []
       }
-      return [
-        {
-          text: `.${code.slice(callee.property.start, entry.call.end)}`,
-          beforeMethod: entry.next ?? 'handler',
-        },
-      ]
+      const text =
+        entry.method === 'errors'
+          ? withoutGeneratedErrors(code, entry.call, callee.property.start, errorCodes)
+          : `.${code.slice(callee.property.start, entry.call.end)}`
+      return text === undefined ? [] : [{ text, beforeMethod: entry.next ?? 'handler' }]
     })
   const root = rootOf(procedure)
   const rootText = root === undefined ? undefined : textOf(code, root)
@@ -558,7 +647,9 @@ function statementText(code: string, statements: Program['body'], index: number)
  * Regenerates a procedure file while keeping what the user wrote: handlers, `.use()`
  * middleware in its position, calls after `.handler(...)`, every other top-level statement
  * (a helper, a constant, `const os = implement(contract).$context<…>()`) with its comments,
- * and the imports that code reads. The statements keep their place: those above every
+ * and the imports that code reads. An `.errors()` of the user's is kept without the codes the
+ * generated chain's `.errors()` names, which is the document's: one that names nothing else
+ * (the one an earlier run wrote) goes. The statements keep their place: those above every
  * procedure stay above them, one between two procedures stays before the procedure that
  * followed it, the rest go last. A statement the generator writes too comes back as
  * generated, unless the user's code declares a name it declares (`const os`): the user's wins.
@@ -589,7 +680,10 @@ export function mergeProcedureFile(
   const sections = generatedProcedures.flatMap((procedure) => {
     if (findCall(procedure, 'handler') === undefined) return []
     const match = matches.get(procedure.name)
-    const custom = match === undefined ? undefined : extractCustomization(existingFile, match)
+    const custom =
+      match === undefined
+        ? undefined
+        : extractCustomization(existingFile, match, declaredErrorCodes(procedure))
     return [
       {
         name: procedure.name,
@@ -989,13 +1083,16 @@ function aliasedImport(binding: ImportBinding, local: string, code: string) {
  * named in `conflicts`, with the name, for the run to stop on before it writes a file.
  * `carried` names the procedures of `existingCode` that were, by their name there. A name
  * `existingCode` binds by a statement in `retired` (see {@link mergeProcedureFile}) is the one
- * `code` binds in its place.
+ * `code` binds in its place. `errorCodes` holds the codes of the errors the generator writes
+ * for each procedure, by its name in `code` ({@link generatedErrorCodes}): an `.errors()` is
+ * read without them, in either file, as {@link mergeProcedureFile} writes it.
  */
 export function mergeProcedureBodies(
   existingCode: string,
   code: string,
   managed: ReadonlySet<string> = new Set(),
   retired: readonly string[] = [],
+  errorCodes: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): {
   readonly code: string
   readonly conflicts: readonly string[]
@@ -1017,11 +1114,12 @@ export function mergeProcedureBodies(
   const results = own.flatMap((procedure) => {
     const match = matches.get(procedure.name)
     if (match === undefined) return []
-    const custom = extractCustomization(existingFile, match)
+    const generated = errorCodes.get(procedure.name)
+    const custom = extractCustomization(existingFile, match, generated)
     if (
       !hasUserCode(custom) ||
       findCall(procedure, 'handler') === undefined ||
-      hasUserCode(extractCustomization(file, procedure))
+      hasUserCode(extractCustomization(file, procedure, generated))
     ) {
       return []
     }
@@ -1217,28 +1315,38 @@ function isSameCustomization(a: Customization, b: Customization) {
  * of `codes` (carried there by {@link mergeProcedureBodies}, which names them in
  * `carried`: one whose reads it renamed reads otherwise there). A stub is no one's code. Any
  * other statement (a helper, a constant) is the user's and cannot be carried, and neither
- * can an implementation of a procedure that `codes` implement otherwise.
+ * can an implementation of a procedure that `codes` implement otherwise. An `.errors()` is
+ * read without the codes `errorCodes` gives the procedure of `codes` (see
+ * {@link mergeProcedureBodies}): the generator writes those.
  */
 export function isCarriedWhole(
   existingCode: string,
   codes: readonly string[],
   carried: ReadonlySet<string> = new Set(),
   retired: readonly string[] = [],
+  errorCodes: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ) {
   const existingFile = parse(existingCode)
   if (existingFile.errors.length > 0) return false
   const files = codes.map(parse)
   const existingProcedures = procedures(existingFile)
-  // What each of `codes` holds for a procedure of the existing file, by the name it has there.
+  // What each of `codes` holds for a procedure of the existing file, by the name it has there,
+  // and the codes of the errors the generator writes for it.
   const held = new Map(
     files.flatMap((file) => {
       const own = procedures(file)
       const matches = matchProcedures(existingProcedures, own)
       return own.flatMap((procedure) => {
         const match = matches.get(procedure.name)
+        const errors = errorCodes.get(procedure.name)
         return match === undefined
           ? []
-          : [[match.name, extractCustomization(file, procedure)] as const]
+          : [
+              [
+                match.name,
+                { custom: extractCustomization(file, procedure, errors), errors },
+              ] as const,
+            ]
       })
     }),
   )
@@ -1258,9 +1366,9 @@ export function isCarriedWhole(
     if (generated.has(statementKey(existingFile, statement))) return true
     const procedure = procedureOf(statement)
     if (procedure === undefined || findCall(procedure, 'handler') === undefined) return false
-    const custom = extractCustomization(existingFile, procedure)
+    const holding = held.get(procedure.name)
+    const custom = extractCustomization(existingFile, procedure, holding?.errors)
     if (!hasUserCode(custom) || carried.has(procedure.name)) return true
-    const heldCustom = held.get(procedure.name)
-    return heldCustom !== undefined && isSameCustomization(custom, heldCustom)
+    return holding !== undefined && isSameCustomization(custom, holding.custom)
   })
 }

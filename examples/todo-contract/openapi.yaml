@@ -58,6 +58,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Todo'
+        '404':
+          description: No such todo
     delete:
       responses:
         '204':
