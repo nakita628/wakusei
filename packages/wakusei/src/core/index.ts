@@ -1,9 +1,10 @@
 import path from 'node:path'
 
 import { Effect } from 'effect'
+import type { OpenAPI } from 'oas-truth'
 
 import { WriteOptions } from '../context/index.js'
-import { makeOperations } from '../helper/operations.js'
+import { makeOperations, makeSkippedOperations } from '../helper/operations.js'
 import { parseOpenAPI } from '../openapi/index.js'
 import { writeClient } from './client.js'
 import { writeComponents } from './components.js'
@@ -20,10 +21,24 @@ import { writeContract, writeServer, writeSingleFile, writeTemplate } from './pr
  * package each output is in decides how those imports are written. With `client`, the
  * client of the contract comes last, when there is a contract (an operation) to call. The
  * `FileSystem` everything writes through comes from the caller's environment.
+ *
+ * Answers with the warnings of the run: each operation it skipped (OPTIONS, TRACE).
  */
 export function orpc(config: WakuseiConfig) {
   return Effect.gen(function* () {
     const openapi = yield* parseOpenAPI(config.input)
+    yield* writeOutputs(openapi, config)
+    return {
+      warnings: makeSkippedOperations(openapi).map(
+        (operation) => `skipped ${operation}, which an oRPC route cannot declare`,
+      ),
+    }
+  }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
+}
+
+/** What {@link orpc} writes, as it says. */
+function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
+  return Effect.gen(function* () {
     const hasOperations = makeOperations(openapi).length > 0
     if (config.output.endsWith('.ts')) {
       const base = process.cwd()
@@ -46,5 +61,5 @@ export function orpc(config: WakuseiConfig) {
       return yield* writeClient(config.client, layout.contract, layout.base, layout.pathAlias)
     }
     return undefined
-  }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
+  })
 }

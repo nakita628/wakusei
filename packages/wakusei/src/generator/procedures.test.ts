@@ -849,6 +849,30 @@ describe('header parameters and form bodies', () => {
   })
 })
 
+describe('a HEAD operation', () => {
+  it('is a procedure routed as HEAD, whose query is in the compact input as for GET', () => {
+    const ops = operationsOf({
+      '/files/{id}': {
+        head: {
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'version', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'The headers of the file' } },
+        },
+      },
+    })
+    const chain =
+      'meta(openapi({method:"HEAD",path:"/files/{id}",successDescription:"The headers of the file"})).input(z.object({id:z.string(),version:z.string().exactOptional()}))'
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const headFilesId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={headFilesId:oc.${chain}} as const`,
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(

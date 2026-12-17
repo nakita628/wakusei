@@ -10,8 +10,11 @@ import type {
 } from 'oas-truth'
 import { schemaRefToName } from 'oas-truth'
 
-/** The methods an oRPC route can declare. */
-const HTTP_METHODS = ['get', 'post', 'put', 'delete', 'patch'] as const
+/** The methods of a Path Item an oRPC route can declare. */
+const HTTP_METHODS = ['get', 'head', 'post', 'put', 'delete', 'patch'] as const
+
+/** The methods of a Path Item no oRPC route can declare, whose operations are skipped. */
+const SKIPPED_METHODS = ['options', 'trace'] as const
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 
@@ -127,12 +130,10 @@ export function getBodySchema(content: { readonly [k: string]: unknown } | undef
 
 function makeOperationInfos(
   path: string,
-  rawPathItem: PathItem,
+  pathItem: PathItem,
   openapi: OpenAPI,
 ): readonly OperationInfo[] {
   const components = openapi.components
-  const pathItem = resolveRef(rawPathItem, components?.pathItems)
-  if (pathItem === undefined) return []
   return HTTP_METHODS.flatMap((method) => {
     const operation = pathItem[method]
     if (operation === undefined) return []
@@ -177,23 +178,46 @@ function isPath(key: string): key is `/${string}` {
 }
 
 /**
- * Every path operation, then every OAS 3.1 webhook served as `/<name>`. A document that only
- * has `webhooks` leaves `paths` out, and a key of `paths` that starts with `x-` is a
- * specification extension, whose value can be anything, not a path.
+ * Every Path Item, its `$ref` resolved, with the path it is served at: each path, then each
+ * OAS 3.1 webhook as `/<name>`. A document that only has `webhooks` leaves `paths` out, and a
+ * key of `paths` that starts with `x-` is a specification extension, whose value can be
+ * anything, not a path.
  */
-export function makeOperations(openapi: OpenAPI) {
+function makePathItems(openapi: OpenAPI) {
   const paths = openapi.paths ?? {}
-  return makeUniqueNames([
+  const items: readonly (readonly [string, PathItem | Reference | undefined])[] = [
     ...Object.keys(paths)
       .filter(isPath)
-      .flatMap((path) => {
-        const pathItem = paths[path]
-        return pathItem === undefined ? [] : makeOperationInfos(path, pathItem, openapi)
-      }),
-    ...Object.entries(openapi.webhooks ?? {}).flatMap(([name, pathItem]) =>
-      makeOperationInfos(`/${name}`, pathItem, openapi),
+      .map((path) => [path, paths[path]] as const),
+    ...Object.entries(openapi.webhooks ?? {}).map(
+      ([name, pathItem]) => [`/${name}`, pathItem] as const,
     ),
-  ])
+  ]
+  return items.flatMap(([path, raw]) => {
+    const pathItem = resolveRef(raw, openapi.components?.pathItems)
+    return pathItem === undefined ? [] : [{ path, pathItem }]
+  })
+}
+
+/** Every path operation, then every webhook (see {@link makePathItems}). */
+export function makeOperations(openapi: OpenAPI) {
+  return makeUniqueNames(
+    makePathItems(openapi).flatMap(({ path, pathItem }) =>
+      makeOperationInfos(path, pathItem, openapi),
+    ),
+  )
+}
+
+/**
+ * The operations no oRPC route can declare, OPTIONS and TRACE, which have no procedure: as
+ * `OPTIONS /files/{id}`, for the run to say what it left out.
+ */
+export function makeSkippedOperations(openapi: OpenAPI) {
+  return makePathItems(openapi).flatMap(({ path, pathItem }) =>
+    SKIPPED_METHODS.filter((method) => pathItem[method] !== undefined).map(
+      (method) => `${method.toUpperCase()} ${path}`,
+    ),
+  )
 }
 
 /** `name` followed by the first number from `n` on that none of `taken` has. */

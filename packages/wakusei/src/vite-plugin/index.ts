@@ -160,9 +160,12 @@ function runGeneration(config: Config) {
     const result = yield* Effect.result(orpc(config))
     return [
       ...cleaned.filter((line) => line !== undefined),
-      Result.isSuccess(result)
-        ? '✅ wakusei: generated successfully'
-        : `❌ wakusei: ${result.failure.message}`,
+      ...(Result.isSuccess(result)
+        ? [
+            '✅ wakusei: generated successfully',
+            ...result.success.warnings.map((warning) => `⚠️ wakusei: ${warning}`),
+          ]
+        : [`❌ wakusei: ${result.failure.message}`]),
     ]
   })
 }

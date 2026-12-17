@@ -229,7 +229,7 @@ async function generate(config: { readonly [k: string]: unknown }) {
   const parsed = await Effect.runPromise(
     parseConfig({ input: 'openapi.yaml', mode: 'server', output: '.', ...config }),
   )
-  await Effect.runPromise(Effect.provide(orpc(parsed), NodeFileSystem.layer))
+  return Effect.runPromise(Effect.provide(orpc(parsed), NodeFileSystem.layer))
 }
 
 function read(file: string) {
@@ -2440,6 +2440,69 @@ export const getUsersMyProfile = os
     ])
     await generate({})
     expect(read('src/handlers/posts.ts')).toBe(second)
+  })
+})
+
+describe('methods', () => {
+  const FILES = `openapi: 3.1.0
+info: { title: Files, version: '1' }
+paths:
+  /files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      responses:
+        '200': { description: The file }
+    head:
+      responses:
+        '200': { description: The headers of the file }
+    options:
+      responses:
+        '204': { description: Allowed methods }
+  /echo:
+    $ref: '#/components/pathItems/Echo'
+components:
+  pathItems:
+    Echo:
+      trace:
+        responses:
+          '200': { description: The request }
+`
+
+  it('writes a HEAD operation, and warns of each OPTIONS and TRACE one it skips', async () => {
+    fs.writeFileSync('files.yaml', FILES)
+
+    const result = await generate({ input: 'files.yaml', mode: 'contract', output: 'api.ts' })
+
+    expect(result).toStrictEqual({
+      warnings: [
+        'skipped OPTIONS /files/{id}, which an oRPC route cannot declare',
+        'skipped TRACE /echo, which an oRPC route cannot declare',
+      ],
+    })
+    expect(read('api.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const contract = {
+  getFilesId: oc
+    .meta(openapi({ method: 'GET', path: '/files/{id}', successDescription: 'The file' }))
+    .input(z.object({ id: z.string() })),
+  headFilesId: oc
+    .meta(
+      openapi({
+        method: 'HEAD',
+        path: '/files/{id}',
+        successDescription: 'The headers of the file',
+      }),
+    )
+    .input(z.object({ id: z.string() })),
+} as const
+`)
+  })
+
+  it('has no warnings for a document whose every operation is routed', async () => {
+    await expect(generate({})).resolves.toStrictEqual({ warnings: [] })
   })
 })
 

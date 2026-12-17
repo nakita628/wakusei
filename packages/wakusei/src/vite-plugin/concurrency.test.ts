@@ -14,13 +14,14 @@ const runs = vi.hoisted(() => ({ started: 0, active: 0, overlapped: false }))
 vi.mock('../core/index.js', async () => {
   const { Effect: E } = await import('effect')
   return {
-    orpc: vi.fn<(config: unknown) => Effect.Effect<void>>(() =>
+    orpc: vi.fn<(config: unknown) => Effect.Effect<{ readonly warnings: readonly string[] }>>(() =>
       E.gen(function* () {
         runs.started += 1
         if (runs.active > 0) runs.overlapped = true
         runs.active += 1
         yield* E.sleep(runs.started === 1 ? '600 millis' : '0 millis')
         runs.active -= 1
+        return { warnings: [] }
       }),
     ),
   }

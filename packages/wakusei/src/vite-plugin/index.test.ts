@@ -140,6 +140,32 @@ describe('wakuseiVite', { timeout: 30_000 }, () => {
     ])
   })
 
+  it('logs each operation it skips, after the generation', async () => {
+    fs.writeFileSync(
+      'openapi.yaml',
+      SPEC.replace(
+        'components:',
+        `    options:
+      responses:
+        '204': { description: Allowed methods }
+components:`,
+      ),
+    )
+    const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
+    const plugin = wakuseiVite()
+    const { server, sentMessages } = createMockServer(base)
+    plugin.configureServer(server)
+
+    await eventually(() => {
+      expect(sentMessages).toStrictEqual([{ type: 'full-reload' }])
+    })
+    expect(log.mock.calls).toStrictEqual([
+      ['🪐 wakusei'],
+      ['✅ wakusei: generated successfully'],
+      ['⚠️ wakusei: skipped OPTIONS /posts, which an oRPC route cannot declare'],
+    ])
+  })
+
   it('loads the config, watches it and its input documents, generates and reloads', async () => {
     const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
     const plugin = wakuseiVite()

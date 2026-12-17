@@ -111,8 +111,8 @@ function generate(args: Command.Command.Config.Infer<typeof commandLine>) {
         schema: schema ?? 'zod',
       })
       const { orpc } = yield* Effect.promise(() => import('../core/index.js'))
-      yield* orpc(config)
-      return yield* Console.log(makeReport(config))
+      const { warnings } = yield* orpc(config)
+      return yield* Console.log(makeReport(config, warnings))
     }
 
     const resolvedConfig = configPath ?? DEFAULT_CONFIG_FILE
