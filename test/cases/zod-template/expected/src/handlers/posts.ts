@@ -1,7 +1,5 @@
-import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract'
-
-const os = implement(contract)
+import { ORPCError } from '@orpc/server'
+import { os } from '..'
 
 export const getPosts = os.getPosts.handler(async ({ input }) => {
   return [{ id: input.limit ?? 1, title: 'post', status: input.status ?? 'draft' }]

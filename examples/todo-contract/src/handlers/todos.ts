@@ -1,9 +1,5 @@
-import { implement } from '@orpc/server'
-
-import { contract } from '../contract'
+import { os } from '..'
 import { getTodo, todos } from '../db'
-
-const os = implement(contract)
 
 export const getTodos = os.getTodos.handler(async () => {
   return [...todos.values()]

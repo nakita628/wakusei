@@ -398,14 +398,36 @@ export function makeContract(operations: readonly OperationInfo[], context: Proc
   return `export const contract={${entries.join(',')}} as const`
 }
 
-/** Handler stubs implementing the contract's procedures. */
+/** The implementer the handler stubs of a contract start from, as the generator writes it. */
+export const IMPLEMENTER = 'const os=implement(contract)'
+
+/**
+ * Handler stubs implementing the contract's procedures, from `os`: the one the module of
+ * {@link makeImplementerModule} exports, when `isShared`, or one of their own.
+ */
 export function makeContractImplementations(
   operations: readonly OperationInfo[],
   context: ProcedureContext,
+  isShared = false,
 ) {
-  const handlers = operations.map(
-    (operation) =>
-      `export const ${operation.name}=os.${operation.name}${makeStubHandler(operation, context)}`,
-  )
-  return `const os=implement(contract)\n\n${handlers.join('\n')}`
+  const handlers = operations
+    .map(
+      (operation) =>
+        `export const ${operation.name}=os.${operation.name}${makeStubHandler(operation, context)}`,
+    )
+    .join('\n')
+  return isShared ? handlers : `${IMPLEMENTER}\n\n${handlers}`
+}
+
+/**
+ * The module the handler stubs of a contract share their implementer from: `os`, which they
+ * import, so the module cannot import them back before it is defined. The comment says so to
+ * the code that will join it there, such as the server.
+ */
+export function makeImplementerModule() {
+  return [
+    '// The handler files import `os` from this module: load them here with `import()`, as a',
+    '// static import would run them before `os` is defined.',
+    `export ${IMPLEMENTER}`,
+  ].join('\n')
 }

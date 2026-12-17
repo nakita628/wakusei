@@ -19,8 +19,9 @@ import { writeContract, writeServer, writeSingleFile, writeTemplate } from './pr
  * contract under the working directory), otherwise the components first, then the server
  * handlers or the contract (whose modules import them). Which
  * package each output is in decides how those imports are written. With `client`, the
- * client of the contract comes last, when there is a contract (an operation) to call. The
- * `FileSystem` everything writes through comes from the caller's environment.
+ * client of the contract comes next, when there is a contract (an operation) to call, and
+ * with `template`, the handler stubs last: they read what the run wrote (`writeTemplate`).
+ * The `FileSystem` everything writes through comes from the caller's environment.
  *
  * Answers with the warnings of the run: each operation it skipped (OPTIONS, TRACE).
  */
@@ -44,12 +45,12 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
       const base = process.cwd()
       const file = path.resolve(base, config.output)
       yield* writeSingleFile(openapi, config, file)
+      if (config.client !== undefined && hasOperations) {
+        yield* writeClient(config.client, file, base, config)
+      }
       if (config.mode === 'contract' && config.template !== undefined) {
         const dir = path.resolve(base, config.template.output ?? 'src/handlers')
         yield* writeTemplate(openapi, config, { dir, contract: file, base })
-      }
-      if (config.client !== undefined && hasOperations) {
-        yield* writeClient(config.client, file, base, config)
       }
       return undefined
     }
@@ -57,9 +58,12 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
     yield* writeComponents(openapi, config, layout)
     if (config.mode === 'server') return yield* writeServer(openapi, config, layout)
     yield* writeContract(openapi, config, layout)
-    if (config.client !== undefined && layout.contract !== undefined && hasOperations) {
-      return yield* writeClient(config.client, layout.contract, layout.base, layout)
+    const { contract, handlersDir: dir, base } = layout
+    if (contract === undefined) return undefined
+    if (config.client !== undefined && hasOperations) {
+      yield* writeClient(config.client, contract, base, layout)
     }
+    if (dir !== undefined) yield* writeTemplate(openapi, config, { dir, contract, base })
     return undefined
   })
 }

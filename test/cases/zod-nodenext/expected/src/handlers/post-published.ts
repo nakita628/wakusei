@@ -1,7 +1,5 @@
-import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract.js'
-
-const os = implement(contract)
+import { ORPCError } from '@orpc/server'
+import { os } from '../index.js'
 
 export const postPostPublished = os.postPostPublished.handler(async ({ input }) => {
   throw new ORPCError('NOT_IMPLEMENTED')
