@@ -23,4 +23,4 @@ curl -X DELETE localhost:3000/todos/<id>
 
 In `todo-contract`, run `pnpm client` while `pnpm dev` is up: `src/demo.ts` calls the API through the generated client.
 
-Anything the handlers share goes in its own module (`src/db.ts`): the generator owns the `@orpc/*` and `zod` imports and every top-level statement in `src/handlers` other than the exported procedures.
+Anything the handlers share goes in its own module (`src/db.ts`). A helper only one handler file uses can stay in that file: a rerun keeps it, with the imports the file's code reads (see Handler Merge in the package README).

@@ -361,28 +361,143 @@ function importText(code: string, decl: ImportDeclaration) {
   return text.endsWith(';') ? text.slice(0, -1) : text
 }
 
-/** The generated imports, then every existing import the generator does not own. */
-function mergeImports(existing: Source, generated: Source, managed: ReadonlySet<string>) {
-  const generatedImports = importsOf(generated)
-  const generatedSpecifiers = new Set(
-    generatedImports.map((declaration) => declaration.source.value),
-  )
-  const isOwned = (specifier: string) =>
-    managed.has(specifier) ||
-    generatedSpecifiers.has(specifier) ||
+/** Whether `specifier` names a module the generator owns the imports of in a file it writes. */
+function isOwnedModule(specifier: string, owned: ReadonlySet<string>) {
+  return (
+    owned.has(specifier) ||
     GENERATED_PACKAGES.some((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`))
-  const userImports = importsOf(existing).filter((decl) => !isOwned(decl.source.value))
+  )
+}
+
+/**
+ * The imports of a merged file. The generated ones come first, each with the named
+ * specifiers the user added to an import of its module (`ORPCError` beside `os`). The
+ * existing ones follow in their order: one of a module the generator does not own as it
+ * was, and what is left of one it does, a side-effect import
+ * (`import '@orpc/server/extensions/callable'`) whole and specifiers that cannot join a
+ * generated import (`import type`, beside `import * as`) in a declaration of their own. A
+ * specifier of a module the generator owns is written only for a name in `wanted`.
+ */
+function mergeImports(
+  existing: Source,
+  generated: Source,
+  owned: ReadonlySet<string>,
+  wanted: ReadonlySet<string>,
+) {
+  const generatedImports = importsOf(generated)
+  const generatedNames = importedNames(generated)
+  // The first generated import of each module that takes named specifiers.
+  const joinable = new Map(
+    generatedImports
+      .filter(
+        (decl) =>
+          decl.importKind !== 'type' &&
+          decl.specifiers.every((specifier) => specifier.type !== 'ImportNamespaceSpecifier'),
+      )
+      .toReversed()
+      .map((decl) => [decl.source.value, decl] as const),
+  )
+  const extras = importsOf(existing).flatMap((decl) =>
+    isOwnedModule(decl.source.value, owned)
+      ? decl.specifiers
+          .filter(
+            (specifier) =>
+              wanted.has(specifier.local.name) && !generatedNames.has(specifier.local.name),
+          )
+          .map((specifier) => ({
+            decl,
+            specifier,
+            joins:
+              specifier.type === 'ImportSpecifier' &&
+              decl.importKind !== 'type' &&
+              joinable.has(decl.source.value),
+          }))
+      : [],
+  )
+  const joins = Map.groupBy(
+    extras.filter((extra) => extra.joins),
+    (extra) => extra.decl.source.value,
+  )
+  const apart = new Set(extras.filter((extra) => !extra.joins).map((extra) => extra.specifier))
   return [
-    ...generatedImports.map((decl) => importText(generated.code, decl)),
-    ...userImports.map((decl) => importText(existing.code, decl)),
+    ...generatedImports.flatMap(
+      (decl) =>
+        importOf(
+          generated,
+          decl,
+          wanted,
+          joinable.get(decl.source.value) === decl
+            ? (joins.get(decl.source.value) ?? []).map((extra) =>
+                textOf(existing.code, extra.specifier),
+              )
+            : [],
+        ) ?? [],
+    ),
+    ...importsOf(existing).flatMap((decl) => {
+      if (!isOwnedModule(decl.source.value, owned) || decl.specifiers.length === 0) {
+        return [importText(existing.code, decl)]
+      }
+      const names = new Set(
+        decl.specifiers
+          .filter((specifier) => apart.has(specifier))
+          .map((specifier) => specifier.local.name),
+      )
+      return importOf(existing, decl, names) ?? []
+    }),
   ].join('\n')
 }
 
 /**
- * Regenerates a procedure file while keeping what the user wrote: handlers,
- * `.use()` middleware in its position, calls after `.handler(...)`, and imports from
- * modules the generator does not own (`managed` lists the project modules it does).
- * Procedures the spec no longer has are dropped; new ones arrive as stubs.
+ * The names a top-level statement declares, as far as they can take one the generator
+ * declares or imports: `const os = …`, `function f() {}`, `class C {}`, exported or not.
+ */
+function declaredNames(statement: Program['body'][number]): readonly string[] {
+  const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+  if (node?.type === 'VariableDeclaration') {
+    return node.declarations.flatMap((declarator) =>
+      declarator.id.type === 'Identifier' ? [declarator.id.name] : [],
+    )
+  }
+  return (node?.type === 'FunctionDeclaration' || node?.type === 'ClassDeclaration') &&
+    node.id !== null
+    ? [node.id.name]
+    : []
+}
+
+/**
+ * The text of the top-level statement at `index`, with its comments: those on the lines
+ * above it, up to the statement before, and one after it on its own line.
+ */
+function statementText(code: string, statements: Program['body'], index: number) {
+  const statement = statements[index]
+  if (statement === undefined) return ''
+  const previous = statements.at(index - 1)
+  // What follows the statement before on its own line is that one's.
+  const newline = index === 0 || previous === undefined ? -1 : code.indexOf('\n', previous.end)
+  const start =
+    index === 0 ? 0 : newline === -1 || newline >= statement.start ? statement.start : newline + 1
+  const lineEnd = code.indexOf('\n', statement.end)
+  const rest = code.slice(statement.end, lineEnd === -1 ? code.length : lineEnd)
+  const next = statements[index + 1]
+  const end =
+    (next === undefined || next.start >= statement.end + rest.length) &&
+    /^\s*(?:\/\/.*|\/\*.*?\*\/\s*)$/u.test(rest)
+      ? statement.end + rest.length
+      : statement.end
+  return code.slice(start, end).trim()
+}
+
+/**
+ * Regenerates a procedure file while keeping what the user wrote: handlers, `.use()`
+ * middleware in its position, calls after `.handler(...)`, every other top-level statement
+ * (a helper, a constant, `const os = implement(contract).$context<…>()`) with its comments,
+ * and the imports that code reads. The statements keep their place: those above every
+ * procedure stay above them, one between two procedures stays before the procedure that
+ * followed it, the rest go last. A statement the generator writes too comes back as
+ * generated, unless the user's code declares a name it declares (`const os`): the user's wins.
+ * Procedures the spec no longer has are dropped; new ones arrive as stubs. `managed` lists
+ * the project modules whose imports the generator owns: of a module it owns, only the
+ * specifiers the merged code reads are kept, and an import of any other module as it was.
  *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
@@ -395,9 +510,8 @@ export function mergeProcedureFile(
 ) {
   const existingFile = parse(existing)
   if (existingFile.errors.length > 0) return existing
-  const existingProcedures = procedures(existingFile)
-  if (existingProcedures.length === 0) return generated
   const generatedFile = parse(generated)
+  const existingProcedures = procedures(existingFile)
   const generatedProcedures = procedures(generatedFile)
   const matches = matchProcedures(existingProcedures, generatedProcedures)
   const sections = generatedProcedures.flatMap((procedure) => {
@@ -405,25 +519,86 @@ export function mergeProcedureFile(
     const match = matches.get(procedure.name)
     const custom = match === undefined ? undefined : extractCustomization(existingFile, match)
     return [
-      custom !== undefined && hasUserCode(custom)
-        ? mergeChain(generatedFile, procedure, custom)
-        : textOf(generated, procedure.statement),
+      {
+        name: procedure.name,
+        statement: match?.statement,
+        text:
+          custom !== undefined && hasUserCode(custom)
+            ? mergeChain(generatedFile, procedure, custom)
+            : textOf(generated, procedure.statement),
+      },
     ]
   })
-  // Statements that are not exported procedures (`const os=implement(contract)`) are the
-  // generator's own and come back as generated.
-  const preamble = generatedFile.program.body
-    .filter(
-      (statement) =>
-        statement.type !== 'ImportDeclaration' &&
-        !(
-          statement.type === 'ExportNamedDeclaration' &&
-          statement.declaration?.type === 'VariableDeclaration'
-        ),
+  // What the generator writes beside the procedures (`const os=implement(contract)`).
+  const preamble = generatedFile.program.body.filter(
+    (statement) => statement.type !== 'ImportDeclaration' && procedureOf(statement) === undefined,
+  )
+  const preambleKeys = new Set(preamble.map((statement) => statementKey(generatedFile, statement)))
+  const matched = new Set([...matches.values()].map((procedure) => procedure.statement))
+  // A procedure of the existing file: one the document still has, or a chain that ends in
+  // a handler, of a procedure it no longer has. Either is the generator's to write.
+  const isProcedure = (statement: Program['body'][number]) => {
+    const procedure = procedureOf(statement)
+    return (
+      procedure !== undefined &&
+      (matched.has(procedure.statement) || findCall(procedure, 'handler') !== undefined)
     )
-    .map((statement) => textOf(generated, statement))
-  const imports = mergeImports(existingFile, generatedFile, managed)
-  return `${[imports, ...preamble, ...sections].filter((part) => part !== '').join('\n\n')}\n`
+  }
+  const { body } = existingFile.program
+  const sectionAt = (statement: Program['body'][number]) =>
+    sections.findIndex((section) => section.statement === statement)
+  const kept = body.flatMap((statement, index) => {
+    if (
+      statement.type === 'ImportDeclaration' ||
+      isProcedure(statement) ||
+      preambleKeys.has(statementKey(existingFile, statement))
+    ) {
+      return []
+    }
+    return [
+      {
+        statement,
+        text: statementText(existing, body, index),
+        // Where it goes among the sections: above them all, before the section of the
+        // first procedure after it that the merge writes again, or after them all.
+        at: body.slice(0, index).some(isProcedure)
+          ? (body
+              .slice(index + 1)
+              .map(sectionAt)
+              .find((at) => at !== -1) ?? sections.length)
+          : -1,
+      },
+    ]
+  })
+  if (existingProcedures.length === 0 && kept.length === 0) return generated
+  const owned = new Set([...managed, ...importsOf(generatedFile).map((decl) => decl.source.value)])
+  // The names the user's code binds: by an import the generator does not own, or by a
+  // statement of the user's.
+  const users = new Set([
+    ...importsOf(existingFile)
+      .filter((decl) => !isOwnedModule(decl.source.value, owned))
+      .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
+    ...kept.flatMap((entry) => declaredNames(entry.statement)),
+  ])
+  const parts = [
+    ...preamble
+      .filter((statement) => !declaredNames(statement).some((name) => users.has(name)))
+      .map((statement) => textOf(generated, statement)),
+    // A stable sort: the statements that go to one place keep their order.
+    ...[...kept, ...sections.map((section, index) => ({ at: index + 0.5, text: section.text }))]
+      .toSorted((a, b) => a.at - b.at)
+      .map((part) => part.text),
+  ]
+  const code = parts.join('\n\n')
+  // A merged file that does not parse reads every name, so no import is lost on the way.
+  const read = parse(code).errors.length > 0 ? undefined : identifierNames(code)
+  const wanted = new Set(
+    [...importedNames(generatedFile), ...importedNames(existingFile)].filter(
+      (name) => (read === undefined || read.has(name)) && !users.has(name),
+    ),
+  )
+  const imports = mergeImports(existingFile, generatedFile, owned, wanted)
+  return `${[imports, ...parts].filter((part) => part !== '').join('\n\n')}\n`
 }
 
 /** The procedures a handler file exports, by name; `undefined` for a file that does not parse. */
@@ -451,17 +626,27 @@ function importedNames(source: Source) {
 }
 
 /**
- * An import of `source` with only the specifiers that bind one of `names`, or `undefined`
- * when it binds none: `import d, { a, b as c } from 'x'` for `a` and `c` is
- * `import { a, b as c } from 'x'`.
+ * An import of `source` with only the specifiers that bind one of `names`, and the named
+ * specifiers `extras` (as written) after them, or `undefined` when it binds nothing:
+ * `import d, { a, b as c } from 'x'` for `a` and `c` is `import { a, b as c } from 'x'`.
  */
-function importOf(source: Source, decl: ImportDeclaration, names: ReadonlySet<string>) {
+function importOf(
+  source: Source,
+  decl: ImportDeclaration,
+  names: ReadonlySet<string>,
+  extras: readonly string[] = [],
+) {
   const kept = decl.specifiers.filter((specifier) => names.has(specifier.local.name))
-  if (kept.length === 0) return undefined
-  if (kept.length === decl.specifiers.length) return importText(source.code, decl)
-  const named = kept
-    .filter((specifier) => specifier.type === 'ImportSpecifier')
-    .map((specifier) => textOf(source.code, specifier))
+  if (kept.length === 0 && extras.length === 0) return undefined
+  if (kept.length === decl.specifiers.length && extras.length === 0) {
+    return importText(source.code, decl)
+  }
+  const named = [
+    ...kept
+      .filter((specifier) => specifier.type === 'ImportSpecifier')
+      .map((specifier) => textOf(source.code, specifier)),
+    ...extras,
+  ]
   const clauses = [
     ...kept
       .filter((specifier) => specifier.type !== 'ImportSpecifier')
