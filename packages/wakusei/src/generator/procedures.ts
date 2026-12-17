@@ -419,14 +419,9 @@ export function makeContractImplementations(
 }
 
 /**
- * The module the handler stubs of a contract share their implementer from: `os`, which they
- * import, so the module cannot import them back before it is defined. The comment says so to
- * the code that will join it there, such as the server.
+ * The module the handler stubs of a contract share their implementer from: `os` alone, which
+ * they import. The rest of the module is the user's.
  */
 export function makeImplementerModule() {
-  return [
-    '// The handler files import `os` from this module: load them here with `import()`, as a',
-    '// static import would run them before `os` is defined.',
-    `export ${IMPLEMENTER}`,
-  ].join('\n')
+  return `export ${IMPLEMENTER}`
 }

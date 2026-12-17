@@ -5,8 +5,6 @@ import { implement } from '@orpc/server'
 
 import { contract } from './contract'
 
-// The handler files import `os` from this module: load them here with `import()`, as a
-// static import would run them before `os` is defined.
 export const os = implement(contract)
 
 // The server starts when this file is run, not when a handler file imports it.

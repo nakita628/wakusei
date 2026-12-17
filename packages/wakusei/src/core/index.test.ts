@@ -1201,8 +1201,6 @@ export type TagSchema = z.infer<typeof TagSchema>
     expect(read('src/index.ts')).toBe(`import { implement } from '@orpc/server'
 import { contract } from './contract'
 
-// The handler files import \`os\` from this module: load them here with \`import()\`, as a
-// static import would run them before \`os\` is defined.
 export const os = implement(contract)
 `)
     expect(read('src/handlers/posts.ts')).toBe(`import { os } from '..'
