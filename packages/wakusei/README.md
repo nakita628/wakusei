@@ -228,7 +228,7 @@ npx wakusei --watch
 
 Reruns the config on every change to the input documents or to the config itself, and keeps watching when a run fails — a config that does not validate at startup included, so a typo does not end the session. Handler files are merged as on every run: add an operation and its stub appears, while the bodies already written stay put.
 
-The whole directory holding the input document is watched, so a TypeSpec entry that imports its siblings and an external `$ref` both trigger a rerun. When an edit to the config moves `input` to another directory, the watcher follows it. An `input` that is an http(s) URL has no files to watch, so only a change to the config reruns it.
+The whole directory holding the input document is watched, so a TypeSpec entry that imports its siblings and an external `$ref` both trigger a rerun. What installs and tools write there does not: a file under `node_modules`, or one whose name or directory starts with a dot (`.git`, `.vscode`). When an edit to the config moves `input` to another directory, the watcher follows it. An `input` that is an http(s) URL has no files to watch, so only a change to the config reruns it.
 
 ## Client
 

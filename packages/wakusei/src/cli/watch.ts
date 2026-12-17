@@ -10,6 +10,21 @@ import { isRemoteInput, readConfig } from '../config/index.js'
 const INPUT_EXTENSIONS = ['.yaml', '.yml', '.json', '.tsp'] as const
 
 /**
+ * Whether a change to `file`, a path in the directory of the input document `input`, can be
+ * one to the input documents: a `.yaml`, `.yml`, `.json` or `.tsp` file outside `node_modules`,
+ * whose name and directories do not start with a dot. An install writes the `package.json` of
+ * every package under `node_modules`, and tools keep their state in `.git`, `.vite` or
+ * `.turbo`. The input document itself always counts, whatever its name.
+ */
+export function isInputChange(file: string, input: string) {
+  if (file === input) return true
+  return (
+    INPUT_EXTENSIONS.some((extension) => file.endsWith(extension)) &&
+    !file.split(/[/\\]/u).some((name) => name === 'node_modules' || name.startsWith('.'))
+  )
+}
+
+/**
  * The lines a finished run reports, in one-shot and config mode alike: what it generated,
  * then each of its warnings.
  */
@@ -40,7 +55,7 @@ export function runConfigPass(configPath: string, reload: boolean) {
 
 /**
  * A pass whose failure is printed rather than raised, so the watch loop survives it, and
- * which answers with the directory of the input document the config now names.
+ * which answers with the path of the input document the config now names.
  *
  * `undefined` means the pass did not get far enough to say — the config is missing, will
  * not import, or does not validate — or the input is an http(s) URL, which has no directory
@@ -55,24 +70,26 @@ export function reportConfigPass(configPath: string, reload: boolean) {
     }
     yield* Console.log(result.success.report)
     if (isRemoteInput(result.success.config.input)) return undefined
-    return path.dirname(path.resolve(process.cwd(), result.success.config.input))
+    return path.resolve(process.cwd(), result.success.config.input)
   })
 }
 
 /**
  * Watches the config, and the input documents when a pass has said where they are, until
- * the answer changes — then hands the new directory back so {@link watchConfig} restarts.
+ * the answer changes — then hands the new input back so {@link watchConfig} restarts.
  *
- * `runForEachWhile` is what ends the round: a pass that reports a different directory
- * returns `false`, and the directory it reported is in the `Ref` for the caller. It also
- * runs one pass at a time, so a change that arrives mid-pass waits for it: two passes would
- * read, merge and rewrite the same handler files.
+ * `runForEachWhile` is what ends the round: a pass that reports a different input returns
+ * `false`, and the input it reported is in the `Ref` for the caller. It also runs one pass
+ * at a time, so a change that arrives mid-pass waits for it: two passes would read, merge
+ * and rewrite the same handler files.
  */
-function watchRound(configPath: string, inputDirectory: string | undefined) {
+function watchRound(configPath: string, input: string | undefined) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const configFile = path.basename(configPath)
-    const nextDirectory = yield* Ref.make<string | undefined>(inputDirectory)
+    const inputDirectory = input === undefined ? undefined : path.dirname(input)
+    const inputFile = input === undefined ? '' : path.basename(input)
+    const nextInput = yield* Ref.make<string | undefined>(input)
     const configEvents = fs
       .watch(path.dirname(path.resolve(configPath)))
       .pipe(Stream.filter((event) => event.path === configFile))
@@ -82,11 +99,7 @@ function watchRound(configPath: string, inputDirectory: string | undefined) {
         : Stream.merge(
             fs
               .watch(inputDirectory, { recursive: true })
-              .pipe(
-                Stream.filter((event) =>
-                  INPUT_EXTENSIONS.some((extension) => event.path.endsWith(extension)),
-                ),
-              ),
+              .pipe(Stream.filter((event) => isInputChange(event.path, inputFile))),
             configEvents,
           )
     yield* events.pipe(
@@ -94,15 +107,15 @@ function watchRound(configPath: string, inputDirectory: string | undefined) {
       Stream.debounce('200 millis'),
       // A pass that failed says nothing about where the documents are, so the round carries
       // on watching what it was watching. Only a pass that succeeded and named a different
-      // directory ends the round.
+      // input ends the round.
       Stream.runForEachWhile(() =>
         reportConfigPass(configPath, true).pipe(
-          Effect.tap((directory) => Ref.set(nextDirectory, directory ?? inputDirectory)),
-          Effect.map((directory) => directory === undefined || directory === inputDirectory),
+          Effect.tap((next) => Ref.set(nextInput, next ?? input)),
+          Effect.map((next) => next === undefined || next === input),
         ),
       ),
     )
-    return yield* Ref.get(nextDirectory)
+    return yield* Ref.get(nextInput)
   })
 }
 
@@ -111,24 +124,25 @@ function watchRound(configPath: string, inputDirectory: string | undefined) {
  *
  * The input document's directory is watched recursively — a TypeSpec entry imports its
  * siblings and a `$ref` can point at one, so the file named by `input` is rarely the only
- * one that matters. The config file is watched through its directory rather than directly,
- * so an editor that saves by renaming does not take the watcher down with it. Generated
- * files are `.ts`, so a pass cannot trigger the next one.
+ * one that matters — but for what installs and tools write there (see
+ * {@link isInputChange}). The config file is watched through its directory rather than
+ * directly, so an editor that saves by renaming does not take the watcher down with it.
+ * Generated files are `.ts`, so a pass cannot trigger the next one.
  *
- * `inputDirectory` is `undefined` until a pass has read a config far enough to name one;
- * only the config is watched until then, which is what keeps a config that does not
- * validate at startup from ending the command the caller asked to keep running.
+ * `input`, the path of the input document, is `undefined` until a pass has read a config far
+ * enough to name one; only the config is watched until then, which is what keeps a config
+ * that does not validate at startup from ending the command the caller asked to keep running.
  */
 export function watchConfig(
   configPath: string,
-  inputDirectory: string | undefined,
+  input: string | undefined,
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> {
   return Effect.gen(function* () {
     yield* Console.log(
-      inputDirectory === undefined
+      input === undefined
         ? `\n👀 Watching ${configPath} — Ctrl-C to stop`
-        : `\n👀 Watching ${inputDirectory} and ${configPath} — Ctrl-C to stop`,
+        : `\n👀 Watching ${path.dirname(input)} and ${configPath} — Ctrl-C to stop`,
     )
-    return yield* watchConfig(configPath, yield* watchRound(configPath, inputDirectory))
+    return yield* watchConfig(configPath, yield* watchRound(configPath, input))
   })
 }
