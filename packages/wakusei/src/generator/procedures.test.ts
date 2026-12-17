@@ -1,6 +1,7 @@
 import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
+import { makeSkippedErrorResponses } from '../helper/errors.js'
 import { makeOperations } from '../helper/operations.js'
 import {
   makeContract,
@@ -877,7 +878,7 @@ describe('several 2xx responses, or one with a required header', () => {
       },
     })
     const chain =
-      'meta(openapi({method:"PUT",path:"/planets/{id}",outputStructure:"detailed"})).input(z.object({id:z.string()})).output(z.union([z.object({status:z.literal(200).meta({description:"Updated"}),body:PetSchema}),z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string()}),body:PetSchema})]))'
+      'meta(openapi({method:"PUT",path:"/planets/{id}",outputStructure:"detailed"})).input(z.object({id:z.string()})).output(z.union([z.object({status:z.literal(200).meta({description:"Updated"}),body:PetSchema}),z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string()}),body:PetSchema})])).errors({NOT_FOUND:{message:"No such planet",data:PetSchema}})'
     expect(makeServerProcedures(ops, context)).toBe(
       `export const putPlanetsId=os.${chain}.handler(async({input})=>{})`,
     )
@@ -952,7 +953,112 @@ describe('several 2xx responses, or one with a required header', () => {
       },
     })
     expect(makeContract(ops, context)).toBe(
-      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",successDescription:"Pets"})).output(PetSchema)} as const',
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",successDescription:"Pets"})).output(PetSchema).errors({NOT_FOUND:{message:"None"}})} as const',
+    )
+  })
+})
+
+describe('4xx and 5xx responses', () => {
+  const PET = { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } }
+
+  it('are typed errors under the code oRPC answers their status with, in both modes', () => {
+    const document = {
+      openapi: '3.1.0',
+      info,
+      paths: {
+        '/pets/{id}': {
+          put: {
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            responses: {
+              '200': { description: 'Updated', content: PET },
+              '500': {
+                description: 'Broken',
+                content: {
+                  'application/problem+json': {
+                    schema: { type: 'object', properties: { title: { type: 'string' } } },
+                  },
+                },
+              },
+              '404': {
+                description: 'No such pet',
+                content: { 'application/json': { schema: { $ref: '#/components/schemas/Tag' } } },
+              },
+              '400': { $ref: '#/components/responses/Invalid' },
+              '401': { description: '' },
+              '409': { description: 'Taken', content: { 'text/plain': { schema: {} } } },
+            },
+          },
+        },
+      },
+      components: {
+        schemas,
+        responses: { Invalid: { description: 'Invalid pet', content: PET } },
+      },
+    }
+    const chain =
+      'meta(openapi({method:"PUT",path:"/pets/{id}",successDescription:"Updated"})).input(z.object({id:z.string()})).output(PetSchema).errors({BAD_REQUEST:{message:"Invalid pet",data:PetSchema},UNAUTHORIZED:{},NOT_FOUND:{message:"No such pet",data:TagSchema},CONFLICT:{message:"Taken"},INTERNAL_SERVER_ERROR:{message:"Broken",data:z.object({title:z.string().exactOptional()})}})'
+    const ops = makeOperations(document as never)
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const putPetsId=os.${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={putPetsId:oc.${chain}} as const`,
+    )
+    expect(makeSkippedErrorResponses(ops)).toStrictEqual([])
+  })
+
+  it('leave out a status no code answers with, a key that names no status and a lost $ref', () => {
+    const ops = operationsOf({
+      '/pets': {
+        post: {
+          responses: {
+            '201': { description: 'Created', content: PET },
+            '409': { $ref: '#/components/responses/Missing' },
+            '423': { description: 'Locked' },
+            '4XX': { description: 'Rejected' },
+            default: { description: 'Failed', content: PET },
+            '503': { description: 'Down' },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets",successStatus:201})).output(PetSchema).errors({SERVICE_UNAVAILABLE:{message:"Down"}})} as const',
+    )
+    expect(makeSkippedErrorResponses(ops)).toStrictEqual(['the 423 response of POST /pets'])
+  })
+
+  it('take the JSON media type before a +json one, and write the data in each library', () => {
+    const ops = operationsOf({
+      '/pets': {
+        get: {
+          responses: {
+            '200': { description: 'OK', content: PET },
+            '429': {
+              description: 'Slow down',
+              content: {
+                'application/problem+json': { schema: { type: 'string' } },
+                'application/json; charset=utf-8': {
+                  schema: {
+                    type: 'object',
+                    required: ['retry'],
+                    properties: { retry: { type: 'integer' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets"})).output(PetSchema).errors({TOO_MANY_REQUESTS:{message:"Slow down",data:z.object({retry:z.int()})}})} as const',
+    )
+    expect(makeContract(ops, { ...context, lib: 'valibot' })).toBe(
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets"})).output(PetSchema).errors({TOO_MANY_REQUESTS:{message:"Slow down",data:v.object({retry:v.pipe(v.number(),v.integer())})}})} as const',
+    )
+    expect(makeContract(ops, { ...context, lib: 'arktype' })).toBe(
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets"})).output(PetSchema).errors({TOO_MANY_REQUESTS:{message:"Slow down",data:type({retry:"number.integer"})}})} as const',
     )
   })
 })

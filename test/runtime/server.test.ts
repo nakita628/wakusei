@@ -22,7 +22,8 @@ function makeInit(method: string, body: unknown, headers: HeadersInit | undefine
 
 /**
  * A request against one case's router, answered with its status, its parsed body and its
- * `Location` header when it has one.
+ * `Location` header when it has one. An error the procedure declares (`defined`) comes whole;
+ * any other by its code alone.
  */
 async function makeRequest(name: string) {
   const router: AnyRouter = await import(
@@ -40,7 +41,11 @@ async function makeRequest(name: string) {
     return {
       status: response.status,
       body:
-        response.status >= 400 && typeof parsed === 'object' && parsed !== null && 'code' in parsed
+        response.status >= 400 &&
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'code' in parsed &&
+        !('defined' in parsed && parsed.defined === true)
           ? { code: parsed.code }
           : parsed,
       ...(location === null ? {} : { location }),
@@ -228,9 +233,29 @@ describe.each([
 
   it('keeps a helper of the handler file and the import it reads', async () => {
     const request = await makeRequest(name)
+    // The document's 404 has no body: the ORPCError the helper throws is the defined error.
     expect(await request('GET', '/users/missing')).toStrictEqual({
       status: 404,
-      body: { code: 'NOT_FOUND' },
+      body: { defined: true, code: 'NOT_FOUND', message: 'Not Found' },
+    })
+  })
+
+  it("answers the document's errors with their status, as the handler throws them", async () => {
+    const request = await makeRequest(name)
+    // Thrown through `errors`: the message is the response's description, the data checked.
+    expect(await request('GET', '/posts/101')).toStrictEqual({
+      status: 404,
+      body: {
+        defined: true,
+        code: 'NOT_FOUND',
+        message: 'No such post',
+        data: { message: 'No post 101' },
+      },
+    })
+    // oRPC's own BAD_REQUEST, whose data the document's 400 body does not describe.
+    expect(await request('POST', '/posts', { title: 1 })).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
     })
   })
 })
@@ -281,6 +306,14 @@ describe('zod-template client', () => {
       code: 'BAD_REQUEST',
       message: 'Input validation failed',
       data: { issues: [{ message: 'Too small: expected number to be >=1', path: ['limit'] }] },
+    })
+    // A typed error of the document's 404: the client reads it as defined, with its data.
+    const notFound = await client.getPostsPostId({ postId: 101 }).catch((error: unknown) => error)
+    expect(notFound.toJSON()).toStrictEqual({
+      defined: true,
+      code: 'NOT_FOUND',
+      message: 'No such post',
+      data: { message: 'No post 101' },
     })
   })
 

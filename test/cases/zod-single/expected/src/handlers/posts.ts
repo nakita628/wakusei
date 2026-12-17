@@ -11,7 +11,8 @@ export const postPosts = os.postPosts.handler(async ({ input }) => {
   return { id: 1, title: input.title, status: 'draft' }
 })
 
-export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
+export const getPostsPostId = os.getPostsPostId.handler(async ({ input, errors }) => {
+  if (input.postId > 100) throw errors.NOT_FOUND({ data: { message: `No post ${input.postId}` } })
   return {
     id: input.postId,
     title: 'post',

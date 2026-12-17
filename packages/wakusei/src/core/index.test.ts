@@ -759,6 +759,75 @@ export const getUserProfilesId = os
       expect(read('src/handlers/userProfiles.ts')).toBe(first)
     })
 
+    it('carries a handler written with the errors an earlier run wrote, which it does not repeat', async () => {
+      fs.writeFileSync(
+        'kebab.yaml',
+        FOLDED_SPEC.replace(
+          '        "200":\n          description: OK\n  /userAPIKeys:',
+          '        "200":\n          description: OK\n        "404":\n          description: No such profile\n  /userAPIKeys:',
+        ),
+      )
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      fs.writeFileSync(
+        'src/handlers/user_profiles.ts',
+        FIND.replace(
+          '  .input(z.object({ id: z.string() }))\n',
+          "  .input(z.object({ id: z.string() }))\n  .errors({ NOT_FOUND: { message: 'Missing' } })\n",
+        ),
+      )
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+      ])
+      expect(read('src/handlers/userProfiles.ts').split('\n\n').at(-1)).toBe(
+        `export const getUserProfilesId = os
+  .use(auth)
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .errors({ NOT_FOUND: { message: 'No such profile' } })
+  .handler(async ({ input }) => {
+    // by id
+    return cache.get(input.id) ?? db.profiles.find(input.id)
+  })
+  .callable()
+`,
+      )
+    })
+
+    it("carries the errors an earlier run wrote, which the document no longer gives, as the user's", async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
+      // A stub as a run wrote it while the document gave the route a 404.
+      fs.writeFileSync(
+        'src/handlers/user_profiles.ts',
+        `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .errors({ NOT_FOUND: { message: 'No such profile' } })
+  .handler(async ({ input }) => {})
+`,
+      )
+      await generate({ input: 'kebab.yaml' })
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+      ])
+      expect(read('src/handlers/userProfiles.ts').split('\n\n').at(-1)).toBe(
+        `export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .errors({ NOT_FOUND: { message: 'No such profile' } })
+  .handler(async ({ input }) => {})
+`,
+      )
+    })
+
     it('deletes a second file that holds stubs alone', async () => {
       fs.writeFileSync('src/handlers/userProfiles.ts', LIST)
       fs.writeFileSync(
@@ -2256,7 +2325,7 @@ export const LimitParamsSchema = z.preprocess(
       "export * from './parameters'\nexport * from './responses'\nexport * from './schemas'\n",
     )
     expect(read('src/handlers/posts.ts').split('\n')[2]).toBe(
-      "import { PostSchema } from '../components/schemas'",
+      "import { ErrorResponseSchema, PostSchema } from '../components/schemas'",
     )
   })
 
@@ -2317,7 +2386,7 @@ export type PetJsonMediaTypeSchema = z.infer<typeof PetJsonMediaTypeSchema>
       '',
     ])
     expect(read('src/handlers/posts.ts').split('\n')[2]).toBe(
-      "import { PostSchema } from '../components/api'",
+      "import { ErrorResponseSchema, PostSchema } from '../components/api'",
     )
   })
 
@@ -2362,7 +2431,7 @@ export type PetJsonMediaTypeSchema = z.infer<typeof PetJsonMediaTypeSchema>
       read('src/responses.ts').split('\n')[0],
       read('packages/schemas/src/post.ts').split('\n')[0],
     ]).toStrictEqual([
-      "import { PostSchema } from '@packages/schemas'",
+      "import { ErrorResponseSchema, PostSchema } from '@packages/schemas'",
       "import { ErrorResponseSchema } from '@packages/schemas'",
       "import * as z from 'zod'",
     ])
@@ -2803,6 +2872,57 @@ export const contract = {
 
   it('has no warnings for a document whose every operation is routed', async () => {
     await expect(generate({})).resolves.toStrictEqual({ warnings: [] })
+  })
+})
+
+describe('errors', () => {
+  it('writes each 4xx and 5xx response as an error, and warns of each status oRPC has no code for', async () => {
+    fs.writeFileSync(
+      'files.yaml',
+      `openapi: 3.1.0
+info: { title: Files, version: '1' }
+paths:
+  /files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      responses:
+        '204': { description: Saved }
+        '423': { description: Locked }
+        '404':
+          description: No such file
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        default: { description: Failed }
+`,
+    )
+
+    const result = await generate({ input: 'files.yaml', mode: 'contract', output: 'api.ts' })
+
+    expect(result).toStrictEqual({
+      warnings: [
+        "skipped the 423 response of PUT /files/{id}, which oRPC's COMMON_ERROR_STATUSES has no code for",
+      ],
+    })
+    expect(read('api.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const contract = {
+  putFilesId: oc
+    .meta(
+      openapi({
+        method: 'PUT',
+        path: '/files/{id}',
+        successStatus: 204,
+        successDescription: 'Saved',
+      }),
+    )
+    .input(z.object({ id: z.string() }))
+    .errors({ NOT_FOUND: { message: 'No such file', data: z.object({ id: z.string() }) } }),
+} as const
+`)
   })
 })
 

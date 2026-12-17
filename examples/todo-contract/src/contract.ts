@@ -27,5 +27,6 @@ export const contract = {
   patchTodosId: oc
     .meta(openapi({ method: 'PATCH', path: '/todos/{id}', successDescription: 'The updated todo' }))
     .input(z.object({ id: z.string(), done: z.boolean() }))
-    .output(TodoSchema),
+    .output(TodoSchema)
+    .errors({ NOT_FOUND: { message: 'No such todo' } }),
 } as const

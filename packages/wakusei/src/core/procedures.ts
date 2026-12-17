@@ -19,7 +19,7 @@ import { withImports } from '../helper/imports.js'
 import { makeLibraryImports } from '../helper/library.js'
 import type { OperationInfo } from '../helper/operations.js'
 import { makeOperationGroups, makeOperations } from '../helper/operations.js'
-import { exportedNames, mergeProcedureFile } from '../merge/index.js'
+import { exportedNames, generatedErrorCodes, mergeProcedureFile } from '../merge/index.js'
 import { carryMovedProcedures, HandlerMergeError, resolveHandlerFiles } from './handler-files.js'
 import type { Layout, WakuseiConfig } from './layout.js'
 import {
@@ -82,11 +82,13 @@ function writeHandlerFiles(
   return Effect.gen(function* () {
     const handlerFiles = yield* resolveHandlerFiles(dir, groups)
     const { fileOf, existing } = handlerFiles
+    const generated = new Map(
+      [...groups].map(([group, operations]) => [group, makeCode(operations)] as const),
+    )
     const { codes, kept, conflicts } = carryMovedProcedures(
       handlerFiles,
       new Map(
-        [...groups].map(([group, operations]) => {
-          const code = makeCode(operations)
+        [...generated].map(([group, code]) => {
           const file = fileOf.get(group)
           const own = file === undefined ? undefined : existing.get(file)
           return [group, own === undefined ? code : mergeProcedureFile(own, code, managed, retired)]
@@ -94,6 +96,7 @@ function writeHandlerFiles(
       ),
       managed,
       retired,
+      generatedErrorCodes([...generated.values()]),
     )
     if (conflicts.length > 0) {
       yield* new HandlerMergeError({

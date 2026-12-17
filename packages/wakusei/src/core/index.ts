@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 
 import { WriteOptions } from '../context/index.js'
+import { makeSkippedErrorResponses } from '../helper/errors.js'
 import { makeOperations, makeSkippedOperations } from '../helper/operations.js'
 import { parseOpenAPI } from '../openapi/index.js'
 import { writeClient } from './client.js'
@@ -23,16 +24,22 @@ import { writeContract, writeServer, writeSingleFile, writeTemplate } from './pr
  * with `template`, the handler stubs last: they read what the run wrote (`writeTemplate`).
  * The `FileSystem` everything writes through comes from the caller's environment.
  *
- * Answers with the warnings of the run: each operation it skipped (OPTIONS, TRACE).
+ * Answers with the warnings of the run: each operation it skipped (OPTIONS, TRACE), and each
+ * 4xx or 5xx response that has no typed error, as no code of oRPC answers its status.
  */
 export function orpc(config: WakuseiConfig) {
   return Effect.gen(function* () {
     const openapi = yield* parseOpenAPI(config.input)
     yield* writeOutputs(openapi, config)
     return {
-      warnings: makeSkippedOperations(openapi).map(
-        (operation) => `skipped ${operation}, which an oRPC route cannot declare`,
-      ),
+      warnings: [
+        ...makeSkippedOperations(openapi).map(
+          (operation) => `skipped ${operation}, which an oRPC route cannot declare`,
+        ),
+        ...makeSkippedErrorResponses(makeOperations(openapi)).map(
+          (response) => `skipped ${response}, which oRPC's COMMON_ERROR_STATUSES has no code for`,
+        ),
+      ],
     }
   }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
 }

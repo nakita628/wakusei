@@ -18,6 +18,10 @@ export const PetSchema: v.GenericSchema<PetType> = v.object({
 
 export type PetSchema = v.InferOutput<typeof PetSchema>
 
+export const NotFoundSchema = v.object({ message: v.string() })
+
+export type NotFoundSchema = v.InferOutput<typeof NotFoundSchema>
+
 export const contract = {
   getPets: oc
     .meta(
@@ -91,5 +95,11 @@ export const contract = {
         ),
       }),
     )
-    .output(PetSchema),
+    .output(PetSchema)
+    .errors({
+      NOT_FOUND: {
+        message: 'The server cannot find the requested resource.',
+        data: NotFoundSchema,
+      },
+    }),
 } as const

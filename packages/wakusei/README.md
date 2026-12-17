@@ -11,7 +11,7 @@ npm install -D wakusei
 **Wakusei** generates type-safe [oRPC](https://orpc.dev/) code from [OpenAPI](https://www.openapis.org/) / [TypeSpec](https://typespec.io/) specifications.
 
 - OpenAPI schemas to validation schemas (`zod` | `valibot` | `arktype`)
-- [oRPC](https://orpc.dev/) procedures with `@orpc/server` or `@orpc/contract`
+- [oRPC](https://orpc.dev/) procedures with `@orpc/server` or `@orpc/contract`, with the document's 4xx and 5xx responses as typed errors
 - Handler stubs with merge (preserves `.use()` middleware, handler bodies, `.callable()`)
 - A typed client of the contract over `OpenAPILink` (`client`, contract mode), with its TanStack Query utils (`client['tanstack-query']`)
 - Vite plugin for automatic regeneration on spec changes
@@ -257,7 +257,99 @@ export const putPlanetsId = os
 
 The handler returns one of them (`{ status: 201, headers: { location }, body }`), and the client receives the status, the headers and the body. A header is named in lower case and read from its text, as a header parameter is; `Content-Type` is no header there, as OpenAPI ignores it. A response without content has no `body`. Each status carries the description of its response, which a document generated back from the router with oRPC's `OpenAPIGenerator` keeps.
 
-4xx and 5xx responses are not part of the output, and not written as oRPC's typed errors (`.errors({ NOT_FOUND: { status: 404, data } })`) either: `OpenAPIHandler` answers an error with a body of its own, `{ defined, code, message, data }`, not with the body the document gives the response, so a server built from them would not answer what the document says. Throw an `ORPCError` with the status the document gives, and write the document's error body with the handler's `errorResponseBodyEncoder` option when a client reads it.
+4xx and 5xx responses are not part of the output: they are the errors of the procedure ([Procedure Errors](#procedure-errors)).
+
+### Procedure Errors
+
+Each 4xx and 5xx response of an operation is one of oRPC's [typed errors](https://orpc.dev/docs/error-handling#typesafe-errors), in both modes. The description of the response is its `message`, and its JSON body its `data`:
+
+```ts
+export const getPlanetsId = os
+  .meta(openapi({ method: 'GET', path: '/planets/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .output(PlanetSchema)
+  .errors({
+    UNAUTHORIZED: { message: 'Sign in first' },
+    NOT_FOUND: { message: 'No such planet', data: ErrorSchema },
+  })
+  .handler(async ({ input }) => {})
+```
+
+Each is named by the code oRPC's `COMMON_ERROR_STATUSES` gives its status, [the one](https://orpc.dev/docs/openapi/handler#custom-error-response) `OpenAPIHandler` answers the code with:
+
+| Status | Code                    | Status | Code                     | Status | Code                    |
+| ------ | ----------------------- | ------ | ------------------------ | ------ | ----------------------- |
+| 400    | `BAD_REQUEST`           | 401    | `UNAUTHORIZED`           | 402    | `PAYMENT_REQUIRED`      |
+| 403    | `FORBIDDEN`             | 404    | `NOT_FOUND`              | 405    | `METHOD_NOT_SUPPORTED`  |
+| 406    | `NOT_ACCEPTABLE`        | 408    | `TIMEOUT`                | 409    | `CONFLICT`              |
+| 410    | `GONE`                  | 411    | `LENGTH_REQUIRED`        | 412    | `PRECONDITION_FAILED`   |
+| 413    | `PAYLOAD_TOO_LARGE`     | 415    | `UNSUPPORTED_MEDIA_TYPE` | 422    | `UNPROCESSABLE_CONTENT` |
+| 428    | `PRECONDITION_REQUIRED` | 429    | `TOO_MANY_REQUESTS`      | 499    | `CLIENT_CLOSED_REQUEST` |
+| 500    | `INTERNAL_SERVER_ERROR` | 501    | `NOT_IMPLEMENTED`        | 502    | `BAD_GATEWAY`           |
+| 503    | `SERVICE_UNAVAILABLE`   | 504    | `GATEWAY_TIMEOUT`        |        |                         |
+
+`message` is left out when the description is empty, and `data` when the response has no JSON body. That body is the one of `application/json`, or of a media type that differs from it only in case or in parameters, as for the output; without one, the one of a `+json` type such as `application/problem+json`. That type is no output, but the data of an error is sent as JSON whatever the type of the response.
+
+A status the table has no code for (423, 507) is left out, and the run names each one after what it generated:
+
+```text
+🪐 wakusei: openapi.yaml → api.ts (contract, zod) ✅
+⚠️ skipped the 423 response of PUT /files/{id}, which oRPC's COMMON_ERROR_STATUSES has no code for
+```
+
+`default` and a range (`4XX`) name no status, and are left out without a word.
+
+`OpenAPIHandler` answers an error with the status of its code, so the document's, and with a body of oRPC's own, `{ defined, code, message, data }`. The error is defined when the procedure declares its code and its data passes the schema: thrown through `errors` (`throw errors.NOT_FOUND({ data })`, whose message is the description), or as an `ORPCError` (`new ORPCError('NOT_FOUND', { data })`). The client reads a defined error typed, with its `data`, once [`isDefinedError`](https://orpc.dev/docs/client/error-handling#using-safe-and-isdefinederror) narrows it:
+
+```ts
+const [error, planet] = await safe(client.getPlanetsId({ id: 'earth' }))
+if (isDefinedError(error) && error.code === 'NOT_FOUND') console.log(error.data.message)
+```
+
+oRPC answers an input that its schemas reject with a `BAD_REQUEST` of its own, whose data is `{ issues }`. When the document gives 400 a body, that error is defined only if the schema takes this data, which is then sent as the schema parses it: one whose properties are all optional takes it, and Zod and Valibot leave out the `issues` it does not declare. oRPC's [Validation Customization](https://orpc.dev/docs/recipes/validation-customization) shows how to answer such an input with an error of your own.
+
+To answer and read the body the document gives instead of oRPC's, set the error options of the handler, the client (a run keeps them in its file, see [Your own options](#your-own-options)) and `OpenAPIGenerator`:
+
+```ts
+// The server: the body of a defined error is its data, and one without data has none.
+const handler = new OpenAPIHandler(router, {
+  errorResponseBodyEncoder: (error) => (error.defined ? error.data : error.toJSON()),
+})
+```
+
+```ts
+// src/lib/client.ts: a body that is no oRPC error is the data of the code of its status, and
+// the plugin makes the error defined when the data passes the schema (it checks the output too).
+import { COMMON_ERROR_STATUSES, createORPCClient, isORPCErrorJson, ORPCError } from '@orpc/client'
+import { ResponseValidationPlugin } from '@orpc/contract/plugins'
+
+const codes = new Map<number, string>(
+  Object.entries(COMMON_ERROR_STATUSES).map(([code, status]) => [status, code]),
+)
+
+export const client: JsonifiedClient<RouterContractClient<typeof contract>> = createORPCClient(
+  new OpenAPILink(contract, {
+    origin: process.env.API_URL!,
+    errorResponseBodyDecoder: (body, response, defaultError) => {
+      const code = codes.get(response.status)
+      return code === undefined || isORPCErrorJson(body)
+        ? defaultError()
+        : new ORPCError(code, { data: body })
+    },
+    plugins: [new ResponseValidationPlugin(contract)],
+  }),
+)
+```
+
+```ts
+// A document generated back from the router: the body of a status is the data of its error.
+const spec = await new OpenAPIGenerator().generate(router, {
+  errorResponseBodySchema: ([error]) =>
+    error?.dataOptional === false ? error.dataJsonSchema : undefined,
+})
+```
+
+The client reads such an error with oRPC's message for its code (`Not Found`), as the body does not carry the description. For errors sent as `application/problem+json`, set `errorResponseContentType: 'application/problem+json'` on all three.
 
 ## Examples
 
@@ -420,7 +512,8 @@ export default defineConfig({
 Re-running after updating your OpenAPI spec is safe — your hand-written code is preserved:
 
 - The builder a procedure starts from — `base.meta(…)` with `base = os.$context<Context>()` of your own, or `authed.getItems.handler(…)` in a template, is kept as you wrote it, so a context and typed errors declared once last
-- `.use()`, `.errors()` and any other call the generator does not write — kept as written in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
+- `.use()` and any other call the generator does not write — kept as written in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
+- `.errors()` — the generator writes one, of the errors of the document ([Procedure Errors](#procedure-errors)). One of yours is kept as any other call, without the codes the document gives, which the generated one holds; one that holds nothing else is left out. An error the document no longer gives (a 404 it drops) cannot be told from one of yours, so it stays where an earlier run wrote it: take it out by hand
 - Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved. In oRPC 2 they exist once `import '@orpc/server/extensions/callable'` or `import '@orpc/next/extensions/actionable'` has run: [oRPC asks](https://orpc.dev/docs/client/server-side) for the callable one in a module that always runs during initialization, such as the file of your base builder. A handler file that holds such an import keeps it, as below
 - Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins. A template's `const os = implement(contract)`, as the generator wrote it, is left out once no procedure starts from `os`, and once the handler files import `os` from `src/index.ts` ([Template](#template))

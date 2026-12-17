@@ -1,7 +1,13 @@
 import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
-import { CreatePostSchema, LikesSchema, PostSchema, PostStatusSchema } from '../components'
+import {
+  CreatePostSchema,
+  ErrorSchema,
+  LikesSchema,
+  PostSchema,
+  PostStatusSchema,
+} from '../components'
 
 export const getPosts = os
   .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }))
@@ -27,6 +33,7 @@ export const postPosts = os
   .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
+  .errors({ BAD_REQUEST: { message: 'Bad request', data: ErrorSchema } })
   .handler(async ({ input }) => {
     return { id: 1, title: input.title, status: 'draft' }
   })
@@ -53,7 +60,9 @@ export const getPostsPostId = os
     }),
   )
   .output(PostSchema)
-  .handler(async ({ input }) => {
+  .errors({ NOT_FOUND: { message: 'No such post', data: ErrorSchema } })
+  .handler(async ({ input, errors }) => {
+    if (input.postId > 100) throw errors.NOT_FOUND({ data: { message: `No post ${input.postId}` } })
     return {
       id: input.postId,
       title: 'post',
@@ -95,6 +104,7 @@ export const putPostsPostId = os
     }),
   )
   .output(PostSchema)
+  .errors({ CONFLICT: { message: 'Edited since', data: type({ title: 'string' }) } })
   .handler(async ({ input }) => {
     return { id: input.postId, title: input.title ?? 'untitled', status: 'draft' }
   })

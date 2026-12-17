@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
 import {
   CreatePostSchema,
+  ErrorSchema,
   LikesSchema,
   NodeSchema,
   PostSchema,
@@ -33,7 +34,8 @@ export const contract = {
   postPosts: oc
     .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
     .input(CreatePostSchema)
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ BAD_REQUEST: { message: 'Bad request', data: ErrorSchema } }),
   getPostsPostId: oc
     .meta(
       openapi({
@@ -55,7 +57,8 @@ export const contract = {
           .to('number.integer >= 1'),
       }),
     )
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ NOT_FOUND: { message: 'No such post', data: ErrorSchema } }),
   headPostsPostId: oc
     .meta(
       openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }),
@@ -87,7 +90,8 @@ export const contract = {
         'title?': type('string'),
       }),
     )
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ CONFLICT: { message: 'Edited since', data: type({ title: 'string' }) } }),
   deletePostsPostId: oc
     .meta(
       openapi({
@@ -233,7 +237,8 @@ export const contract = {
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(type({ id: type('string') }))
-    .output(User2Schema),
+    .output(User2Schema)
+    .errors({ NOT_FOUND: { message: 'No such user' } }),
   getMe: oc
     .meta(
       openapi({
@@ -275,7 +280,8 @@ export const contract = {
         ),
       }),
     )
-    .output(type({ email: 'string', weekly: 'boolean' })),
+    .output(type({ email: 'string', weekly: 'boolean' }))
+    .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
 } as const

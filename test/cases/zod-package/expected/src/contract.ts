@@ -3,6 +3,7 @@ import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import {
   CreatePostSchema,
+  ErrorSchema,
   LikesSchema,
   NodeSchema,
   PostSchema,
@@ -34,7 +35,8 @@ export const contract = {
   postPosts: oc
     .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
     .input(CreatePostSchema)
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ BAD_REQUEST: { message: 'Bad request', data: ErrorSchema } }),
   getPostsPostId: oc
     .meta(
       openapi({
@@ -55,7 +57,8 @@ export const contract = {
         ),
       }),
     )
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ NOT_FOUND: { message: 'No such post', data: ErrorSchema } }),
   headPostsPostId: oc
     .meta(
       openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }),
@@ -85,7 +88,8 @@ export const contract = {
         title: z.string().exactOptional(),
       }),
     )
-    .output(PostSchema),
+    .output(PostSchema)
+    .errors({ CONFLICT: { message: 'Edited since', data: z.object({ title: z.string() }) } }),
   deletePostsPostId: oc
     .meta(
       openapi({
@@ -210,7 +214,8 @@ export const contract = {
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(z.object({ id: z.string() }))
-    .output(User2Schema),
+    .output(User2Schema)
+    .errors({ NOT_FOUND: { message: 'No such user' } }),
   getMe: oc
     .meta(
       openapi({
@@ -251,7 +256,8 @@ export const contract = {
       }),
     )
     .input(z.object({ email: z.string(), weekly: z.stringbool().exactOptional() }))
-    .output(z.object({ email: z.string(), weekly: z.boolean() })),
+    .output(z.object({ email: z.string(), weekly: z.boolean() }))
+    .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
 } as const

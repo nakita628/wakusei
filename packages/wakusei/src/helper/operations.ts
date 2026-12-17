@@ -33,6 +33,14 @@ export type SuccessResponse = {
   readonly body: Schema | undefined
 }
 
+/** A 4xx or 5xx response of an operation, its `$ref` resolved. */
+type ErrorResponse = {
+  readonly status: number
+  readonly description: string | undefined
+  /** The schema of its JSON body (see {@link getErrorBodySchema}), else none. */
+  readonly body: Schema | undefined
+}
+
 /** One procedure: an operation with its references resolved and its success response chosen. */
 export type OperationInfo = {
   readonly method: HttpMethod
@@ -54,6 +62,11 @@ export type OperationInfo = {
   readonly output: Schema | undefined
   /** Every 2xx response, in the order of their statuses. */
   readonly successResponses: readonly SuccessResponse[]
+  /**
+   * Every response of a 4xx or 5xx status, in the order of their statuses. `default` and a
+   * range (`4XX`) name no status, and are none of them.
+   */
+  readonly errorResponses: readonly ErrorResponse[]
 }
 
 function isInline<T extends object>(value: T | Reference): value is T {
@@ -92,36 +105,59 @@ function makeSuccessStatus(method: HttpMethod, responses: Operation['responses']
   return 200
 }
 
-/** Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}). */
-function makeSuccessResponses(
+/**
+ * The responses of `responses` whose status is `from` or above and below `to`, in the order
+ * of their statuses, each with its `$ref` resolved. A key that is no status (`default`, `4XX`)
+ * and a reference that does not resolve are left out.
+ */
+function makeResponsesBetween(
   responses: Operation['responses'] | undefined,
   components: Components | undefined,
-): readonly SuccessResponse[] {
+  from: number,
+  to: number,
+) {
   return Object.entries(responses ?? {})
     .map(([key, raw]) => ({
       status: Number(key),
       response: resolveRef(raw, components?.responses),
     }))
-    .filter(({ status }) => Number.isInteger(status) && status >= 200 && status < 300)
+    .filter(({ status }) => Number.isInteger(status) && status >= from && status < to)
     .toSorted((a, b) => a.status - b.status)
-    .flatMap(({ status, response }) => {
-      if (response === undefined) return []
-      const headers = Object.entries(response.headers ?? {}).flatMap(([name, raw]) => {
-        const header = resolveRef(raw, components?.headers)
-        return header === undefined || !isInline(header) || name.toLowerCase() === 'content-type'
-          ? []
-          : [{ name: name.toLowerCase(), header }]
-      })
-      const hasContent = Object.keys(response.content ?? {}).length > 0
-      return [
-        {
-          status,
-          description: response.description === '' ? undefined : response.description,
-          headers,
-          body: getJsonSchema(response.content) ?? (hasContent ? {} : undefined),
-        },
-      ]
+    .flatMap(({ status, response }) => (response === undefined ? [] : [{ status, response }]))
+}
+
+/** Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}). */
+function makeSuccessResponses(
+  responses: Operation['responses'] | undefined,
+  components: Components | undefined,
+): readonly SuccessResponse[] {
+  return makeResponsesBetween(responses, components, 200, 300).map(({ status, response }) => {
+    const headers = Object.entries(response.headers ?? {}).flatMap(([name, raw]) => {
+      const header = resolveRef(raw, components?.headers)
+      return header === undefined || !isInline(header) || name.toLowerCase() === 'content-type'
+        ? []
+        : [{ name: name.toLowerCase(), header }]
     })
+    const hasContent = Object.keys(response.content ?? {}).length > 0
+    return {
+      status,
+      description: response.description === '' ? undefined : response.description,
+      headers,
+      body: getJsonSchema(response.content) ?? (hasContent ? {} : undefined),
+    }
+  })
+}
+
+/** Every 4xx and 5xx response of `responses`, in the order of their statuses (see {@link ErrorResponse}). */
+function makeErrorResponses(
+  responses: Operation['responses'] | undefined,
+  components: Components | undefined,
+): readonly ErrorResponse[] {
+  return makeResponsesBetween(responses, components, 400, 600).map(({ status, response }) => ({
+    status,
+    description: response.description === '' ? undefined : response.description,
+    body: getErrorBodySchema(response.content),
+  }))
 }
 
 /** oRPC's own defaults already say `OK` / `Created` / `No Content`. */
@@ -132,11 +168,16 @@ function makeSuccessDescription(response: Responses | undefined) {
 }
 
 /**
- * Whether `mediaType` is one of `types`, in any case and with any parameters
- * (`application/json; charset=utf-8`), as oRPC reads the `content-type` of a body.
+ * `mediaType` without its parameters, in lower case: `application/json` of
+ * `Application/JSON; charset=utf-8`, as oRPC reads the `content-type` of a body.
  */
+function essenceOf(mediaType: string) {
+  return mediaType.split(';')[0]?.trim().toLowerCase() ?? mediaType
+}
+
+/** Whether `mediaType` is one of `types`, in any case and with any parameters. */
 function isMediaType(mediaType: string, types: readonly string[]) {
-  return types.includes(mediaType.split(';')[0]?.trim().toLowerCase() ?? mediaType)
+  return types.includes(essenceOf(mediaType))
 }
 
 /** The schema of the media type `key` of `content`. */
@@ -159,6 +200,23 @@ export function getJsonSchema(content: { readonly [k: string]: unknown } | undef
       ? 'application/json'
       : Object.keys(content ?? {}).find((mediaType) => isMediaType(mediaType, ['application/json']))
   return schemaOf(content, key)
+}
+
+/**
+ * The schema of the body of an error response: of its JSON media type (see
+ * {@link getJsonSchema}), else of the first media type with the `+json` suffix
+ * (`application/problem+json`). An error body is JSON either way: oRPC answers an error with
+ * JSON, and its link reads an error of such a type as JSON once it is the
+ * `errorResponseContentType` of the link and of the handler.
+ */
+function getErrorBodySchema(content: { readonly [k: string]: unknown } | undefined) {
+  return (
+    getJsonSchema(content) ??
+    schemaOf(
+      content,
+      Object.keys(content ?? {}).find((mediaType) => essenceOf(mediaType).endsWith('+json')),
+    )
+  )
 }
 
 /** The form media types, whose body oRPC reads into an object of text values and files. */
@@ -220,6 +278,7 @@ function makeOperationInfos(
         successDescription: makeSuccessDescription(success),
         output: getJsonSchema(success?.content),
         successResponses: makeSuccessResponses(responses, components),
+        errorResponses: makeErrorResponses(responses, components),
       },
     ]
   })

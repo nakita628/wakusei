@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   exportedNames,
+  generatedErrorCodes,
   isCarriedWhole,
   mergeProcedureBodies,
   mergeProcedureFile,
@@ -914,6 +915,69 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
   })
 })
 
+/** `getItems` as the generator writes it, with its `.errors()` and the body of its handler. */
+function items(errors: string, body = '') {
+  return `export const getItems=os.meta(openapi({method:"GET",path:"/items"})).output(ItemSchema)${errors}.handler(async()=>{${body}})\n`
+}
+
+describe('mergeProcedureFile with the errors of the document', () => {
+  it('writes the errors again as the document gives them, and keeps the handler', () => {
+    const existing = items('.errors({NOT_FOUND:{message:"Old"}})', "return {id:'a'}")
+    const generated = items('.errors({NOT_FOUND:{message:"No such item"},CONFLICT:{}})')
+    const merged = mergeProcedureFile(existing, generated)
+    expect(merged).toBe(
+      items('.errors({NOT_FOUND:{message:"No such item"},CONFLICT:{}})', "return {id:'a'}"),
+    )
+    expect(mergeProcedureFile(merged, generated)).toBe(merged)
+  })
+
+  it("keeps an .errors() of the user's where it stands, without the codes the document gives", () => {
+    const existing = `export const getItems = base
+  .meta(openapi({ method: 'GET', path: '/items' }))
+  .errors({ UNAUTHORIZED: {}, NOT_FOUND: { message: 'Mine' } })
+  .output(ItemSchema)
+  .handler(async ({ errors }) => {
+    throw errors.UNAUTHORIZED()
+  })
+`
+    const generated = items('.errors({NOT_FOUND:{message:"No such item",data:ErrorSchema}})')
+    const merged = mergeProcedureFile(existing, generated)
+    expect(merged).toBe(
+      'export const getItems=base.meta(openapi({method:"GET",path:"/items"})).errors({ UNAUTHORIZED: {} }).output(ItemSchema).errors({NOT_FOUND:{message:"No such item",data:ErrorSchema}}).handler(async ({ errors }) => {\n' +
+        '    throw errors.UNAUTHORIZED()\n' +
+        '  })\n',
+    )
+    expect(mergeProcedureFile(merged, generated)).toBe(merged)
+  })
+
+  it('keeps the comments of what is left, a spread, and an argument that is no object literal', () => {
+    const existing = items(
+      `.errors({
+  // the document's
+  NOT_FOUND: {},
+  // ours
+  RATE_LIMITED: { data: RetrySchema },
+}).errors({ NOT_FOUND: {}, /* also ours */ TEAPOT: {} }).errors({ ...shared, CONFLICT: {} }).errors(more)`,
+      'return read()',
+    )
+    const generated = items('.errors({NOT_FOUND:{},CONFLICT:{}})')
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      items(
+        `.errors({NOT_FOUND:{},CONFLICT:{}}).errors({
+  // ours
+  RATE_LIMITED: { data: RetrySchema }
+}).errors({ /* also ours */ TEAPOT: {} }).errors({ ...shared }).errors(more)`,
+        'return read()',
+      ),
+    )
+  })
+
+  it("keeps an error the document no longer gives, as it cannot be told from one of the user's", () => {
+    const existing = items('.errors({NOT_FOUND:{message:"Gone"}})', "return {id:'a'}")
+    expect(mergeProcedureFile(existing, items(''))).toBe(existing)
+  })
+})
+
 describe('mergeProcedureFile on paths that spell the same name', () => {
   const EXISTING = `${procedure('getUsersMyProfile', '/users/my-profile', 'return readA()')}
 
@@ -1244,6 +1308,32 @@ export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return fo
     expect(
       mergeProcedureBodies('export const getC=os.handler(async()=>{return 1})\n', CODE).code,
     ).toBe(CODE)
+  })
+})
+
+describe('mergeProcedureBodies with the errors of the document', () => {
+  const CODE = `export const getB=os.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
+`
+  const ERRORS = generatedErrorCodes([CODE])
+
+  it("carries a handler into a stub, the errors the generator writes being no one's code", () => {
+    const existing = `export const getB=os.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{},TEAPOT:{}}).handler(async({input})=>{return 1})
+`
+    const { code, carried } = mergeProcedureBodies(existing, CODE, new Set(), [], ERRORS)
+    expect(code).toBe(
+      `export const getB=os.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).errors({TEAPOT:{}}).handler(async({input})=>{return 1})
+`,
+    )
+    expect(carried).toStrictEqual(['getB'])
+    expect(isCarriedWhole(existing, [code], new Set(carried), [], ERRORS)).toBe(true)
+  })
+
+  it("reads a stub that holds only the errors the generator writes as no one's code", () => {
+    expect(ERRORS).toStrictEqual(new Map([['getB', new Set(['NOT_FOUND'])]]))
+    const target = CODE.replace('.errors({NOT_FOUND:{}})', '')
+    // Without the codes, the `.errors()` is a call of the user's, which `target` does not hold.
+    expect(isCarriedWhole(CODE, [target])).toBe(false)
+    expect(isCarriedWhole(CODE, [target], new Set(), [], ERRORS)).toBe(true)
   })
 })
 
