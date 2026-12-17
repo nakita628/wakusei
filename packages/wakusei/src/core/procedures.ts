@@ -159,15 +159,32 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     }
     const dir = layout.handlersDir
     if (dir === undefined) return
-    const contractImport = makeLocalSpecifier(layout.base, layout.pathAlias, dir, file)
-    const imports = [...libraryImports, { name: 'contract', from: contractImport }]
-    yield* writeHandlerFiles(
-      dir,
-      makeOperationGroups(operations),
-      (group) => withImports(makeContractImplementations(group, context), imports),
-      makeLocalSpecifiers(layout.base, layout.pathAlias, dir, file),
-    )
+    yield* writeTemplate(openapi, config, { dir, contract: file, base: layout.base })
   })
+}
+
+/**
+ * The handler stubs (`template`) implementing the contract written to `contract`, one file
+ * per resource in `dir`, merged with the files there. They import the contract relatively, or
+ * under `pathAlias` (which stands for `<base>/src`) when it is in there.
+ */
+export function writeTemplate(
+  openapi: OpenAPI,
+  config: WakuseiConfig,
+  where: { readonly dir: string; readonly contract: string; readonly base: string },
+) {
+  const { dir, contract, base } = where
+  const context = makeContext(openapi, config)
+  const imports = [
+    ...makeLibraryImports(config.schema),
+    { name: 'contract', from: makeLocalSpecifier(base, config.pathAlias, dir, contract) },
+  ]
+  return writeHandlerFiles(
+    dir,
+    makeOperationGroups(makeOperations(openapi)),
+    (group) => withImports(makeContractImplementations(group, context), imports),
+    makeLocalSpecifiers(base, config.pathAlias, dir, contract),
+  )
 }
 
 /**

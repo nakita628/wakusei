@@ -1943,6 +1943,41 @@ describe('single-file output', () => {
     ])
   })
 
+  it('writes the handler stubs of the contract with template, from the working directory', async () => {
+    await generate({
+      mode: 'contract',
+      output: 'src/api/contract/index.ts',
+      template: { output: 'src/api/handlers' },
+    })
+    expect(listFiles('src')).toStrictEqual([
+      'api/contract/index.ts',
+      'api/handlers/index.ts',
+      'api/handlers/posts.ts',
+    ])
+    expect(read('src/api/handlers/posts.ts').split('\n').slice(0, 7)).toStrictEqual([
+      "import { implement, ORPCError } from '@orpc/server'",
+      "import { contract } from '../contract'",
+      '',
+      'const os = implement(contract)',
+      '',
+      'export const getPosts = os.getPosts.handler(async ({ input }) => {',
+      "  throw new ORPCError('NOT_IMPLEMENTED')",
+    ])
+    expect(read('src/api/handlers/index.ts')).toBe("export * from './posts'\n")
+  })
+
+  it('writes the handler stubs of a single file to src/handlers by default', async () => {
+    await generate({ mode: 'contract', output: 'api.ts', template: {} })
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe(
+      "import { contract } from '../../api'",
+    )
+  })
+
+  it('imports a single file into the handler stubs under pathAlias', async () => {
+    await generate({ mode: 'contract', output: 'src/api.ts', template: {}, pathAlias: '@/' })
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { contract } from '@/api'")
+  })
+
   it('writes the schemas and server procedures into the .ts file', async () => {
     await generate({ output: 'src/api.ts' })
     const lines = read('src/api.ts').split('\n')
