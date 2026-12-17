@@ -486,6 +486,77 @@ describe('a reference inside an inline schema, to one of two names that collide'
   })
 })
 
+describe('a $ref with keywords beside it', () => {
+  const PET = { type: 'object', properties: { name: { type: ['string', 'null'] } } }
+  const REQUIRED_NAME =
+    'z.intersection(PetSchema,z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success))'
+
+  it('checks a keyword beside the $ref in the body and the output, in both modes', () => {
+    const schema = { $ref: '#/components/schemas/Pet', required: ['name'] }
+    const { operations: ops, context: ctx } = makeColliding(
+      { Pet: PET },
+      {
+        requestBody: { required: true, content: json(schema) },
+        responses: { '200': { description: 'OK', content: json(schema) } },
+      },
+    )
+    const chain = `meta(openapi({method:"POST",path:"/pets/{id}"})).input(${REQUIRED_NAME}).output(${REQUIRED_NAME})`
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(`export const contract={postPetsId:oc.${chain}} as const`)
+  })
+
+  it('is its component with only annotations beside it', () => {
+    const schema = {
+      $ref: '#/components/schemas/Pet',
+      description: 'A pet',
+      default: { name: null },
+      'x-internal': true,
+    }
+    const { operations: ops, context: ctx } = makeColliding(
+      { Pet: PET },
+      { requestBody: { content: json(schema) }, responses: {} },
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(PetSchema)} as const',
+    )
+  })
+
+  it('requires a key the required beside it names, joined with parameters', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      { Pet: PET },
+      {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: json({ $ref: '#/components/schemas/Pet', required: ['name'] }),
+        },
+        responses: { '204': { description: 'No Content' } },
+      },
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204})).input(z.object({id:z.string(),name:z.string().nullable()}))} as const',
+    )
+  })
+
+  it('names a component whose name collides by its identifier', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      { pet: { type: 'object' }, Pet: PET },
+      {
+        requestBody: {
+          required: true,
+          content: json({ $ref: '#/components/schemas/Pet', required: ['name'] }),
+        },
+        responses: {},
+      },
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(${REQUIRED_NAME.replace('PetSchema', 'Pet2Schema')})} as const`,
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(

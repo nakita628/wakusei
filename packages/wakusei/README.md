@@ -159,6 +159,8 @@ export const postPetsId = os
 
 The JSON request body, and the output, are the schemas of `application/json`, or of a media type that differs from it only in case or in parameters (`application/json; charset=utf-8`), as oRPC reads a body. A `+json` type such as `application/problem+json` is not read: oRPC takes such a body as a file, not as JSON.
 
+A `$ref` is its component (`PetSchema`) when nothing beside it checks a value (`description`, `default` and `examples` don't). A keyword beside it that does, such as `required: [name]` in OpenAPI 3.1, is checked too.
+
 ## Examples
 
 [`examples/`](https://github.com/nakita628/wakusei/tree/main/examples) has a todo API in server mode and in contract mode, a handful of files each.
