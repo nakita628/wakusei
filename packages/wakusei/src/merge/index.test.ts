@@ -480,6 +480,210 @@ export const postPosts=os.postPosts.handler(async({input})=>{})
     )
   })
 
+  it('keeps a helper and a specifier added to an import the generator writes', () => {
+    const existing = `import { openapi } from '@orpc/openapi'
+import { ORPCError, os } from '@orpc/server'
+import * as z from 'zod'
+
+function names() {
+  return ['a', 'b']
+}
+
+export const getItems = os
+  .meta(openapi({ method: 'GET', path: '/items', successDescription: 'Items' }))
+  .output(z.array(z.string()))
+  .handler(async () => {
+    const list = names()
+    if (list.length === 0) throw new ORPCError('NOT_FOUND')
+    return list
+  })
+`
+    const generated = `import {os} from '@orpc/server'
+import {openapi} from '@orpc/openapi'
+import * as z from 'zod'
+
+export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).output(z.array(z.string())).handler(async()=>{})
+`
+    const first = mergeProcedureFile(existing, generated)
+    expect(first).toBe(
+      "import {os,ORPCError} from '@orpc/server'\n" +
+        "import {openapi} from '@orpc/openapi'\n" +
+        "import * as z from 'zod'\n" +
+        '\n' +
+        'function names() {\n' +
+        "  return ['a', 'b']\n" +
+        '}\n' +
+        '\n' +
+        'export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).output(z.array(z.string())).handler(async()=>{\n' +
+        '    const list = names()\n' +
+        "    if (list.length === 0) throw new ORPCError('NOT_FOUND')\n" +
+        '    return list\n' +
+        '  })\n',
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it('keeps a side-effect import of a package the generator imports from', () => {
+    const existing = `import {os} from '@orpc/server'
+import '@orpc/server/extensions/callable'
+
+${stub('()', '{return []}').trimEnd()}.callable()
+`
+    const generated = `import {os} from '@orpc/server'
+
+${stub('()', '{}')}`
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      "import {os} from '@orpc/server'\n" +
+        "import '@orpc/server/extensions/callable'\n" +
+        '\n' +
+        `${stub('()', '{return []}').trimEnd()}.callable()\n`,
+    )
+  })
+
+  it('drops a specifier of a module the generator owns once no code reads it', () => {
+    const existing = `import {ORPCError, os} from '@orpc/server'
+import {PetSchema} from '../schemas'
+
+${stub('()', '{return []}')}
+${procedure('getPetById', '/pets/{id}', "throw new ORPCError('NOT_FOUND')")}
+`
+    const generated = `import {os} from '@orpc/server'
+
+${stub('()', '{}')}`
+    expect(mergeProcedureFile(existing, generated, new Set(['../schemas']))).toBe(
+      `import {os} from '@orpc/server'\n\n${stub('()', '{return []}')}`,
+    )
+  })
+
+  it('keeps each statement of the user with its comments, before the procedure that followed it', () => {
+    const existing = `import {os} from '@orpc/server'
+
+/** The page size. */
+const PAGE = 10
+
+${procedure('getPets', '/pets', 'return all().slice(0, PAGE)')}
+
+// Builds the list.
+function all() {
+  return []
+} // in memory
+
+${procedure('getPetById', '/pets/{id}', 'return all()[0]')}
+
+export const names = { getPets, getPetById }
+`
+    // The document lists `/pets/{id}` first now, and has a new path.
+    const generated = `import {os} from '@orpc/server'
+
+${procedure('getPetById', '/pets/{id}', '')}
+${procedure('getOwners', '/owners', '')}
+${procedure('getPets', '/pets', '')}
+`
+    const first = mergeProcedureFile(existing, generated)
+    expect(first).toBe(
+      "import {os} from '@orpc/server'\n" +
+        '\n' +
+        '/** The page size. */\n' +
+        'const PAGE = 10\n' +
+        '\n' +
+        '// Builds the list.\n' +
+        'function all() {\n' +
+        '  return []\n' +
+        '} // in memory\n' +
+        '\n' +
+        `${procedure('getPetById', '/pets/{id}', 'return all()[0]')}\n` +
+        '\n' +
+        `${procedure('getOwners', '/owners', '')}\n` +
+        '\n' +
+        `${procedure('getPets', '/pets', 'return all().slice(0, PAGE)')}\n` +
+        '\n' +
+        'export const names = { getPets, getPetById }\n',
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it('keeps the statements of a file that has no procedures yet', () => {
+    const generated = `import {os} from '@orpc/server'
+
+${procedure('getPets', '/pets', '')}
+`
+    expect(mergeProcedureFile('const PAGE = 10\n', generated)).toBe(
+      "import {os} from '@orpc/server'\n" +
+        '\n' +
+        'const PAGE = 10\n' +
+        '\n' +
+        `${procedure('getPets', '/pets', '')}\n`,
+    )
+  })
+
+  it('keeps a builder of the template declared from implement(contract) instead of its own', () => {
+    const existing = `import { implement } from '@orpc/server'
+
+import { contract } from '../contract'
+
+const os = implement(contract).$context<{ headers: Headers }>()
+
+export const getItems = os.getItems.handler(async ({ context }) => [context.headers.get('x-user') ?? 'anonymous'])
+`
+    const generated = `import {implement} from '@orpc/server'
+import {contract} from '../contract'
+
+const os=implement(contract)
+
+export const getItems=os.getItems.handler(async()=>{})
+`
+    const first = mergeProcedureFile(existing, generated, new Set(['../contract']))
+    expect(first).toBe(
+      "import {implement} from '@orpc/server'\n" +
+        "import {contract} from '../contract'\n" +
+        '\n' +
+        'const os = implement(contract).$context<{ headers: Headers }>()\n' +
+        '\n' +
+        "export const getItems=os.getItems.handler(async ({ context }) => [context.headers.get('x-user') ?? 'anonymous'])\n",
+    )
+    expect(mergeProcedureFile(first, generated, new Set(['../contract']))).toBe(first)
+  })
+
+  it('writes no import of a name the user imports from a module of their own', () => {
+    const existing = `import {os} from '../orpc'
+
+${stub('({context})', '{return context.pets}')}`
+    const generated = `import {os} from '@orpc/server'
+
+${stub('()', '{}')}`
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      `import {os} from '../orpc'\n\n${stub('({context})', '{return context.pets}')}`,
+    )
+  })
+
+  it('keeps a type-only import and one beside a namespace import as declarations of their own', () => {
+    const existing = `import type {Context} from '@orpc/server'
+import {os} from '@orpc/server'
+import * as z from 'zod'
+import {ZodError} from 'zod'
+
+function read(context: Context) {
+  return context instanceof ZodError ? [] : [z.string()]
+}
+
+${stub('()', '{return read({})}')}`
+    const generated = `import {os} from '@orpc/server'
+import * as z from 'zod'
+
+${stub('()', '{}')}`
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      "import {os} from '@orpc/server'\n" +
+        "import * as z from 'zod'\n" +
+        "import type {Context} from '@orpc/server'\n" +
+        "import {ZodError} from 'zod'\n" +
+        '\n' +
+        'function read(context: Context) {\n' +
+        '  return context instanceof ZodError ? [] : [z.string()]\n' +
+        '}\n' +
+        `\n${stub('()', '{return read({})}')}`,
+    )
+  })
+
   it('returns the generated file as is when the existing one has no procedures', () => {
     const generated = `import {os} from '@orpc/server'
 

@@ -305,7 +305,8 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - `.use()` middleware chains — kept in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
 - Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved
-- User-added imports — only generator-managed imports are updated
+- Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins
+- Imports — an import of a module the generator does not write is kept as it is. Of an import of one it does (`@orpc/*`, `zod`, `valibot`, `arktype`, the schemas, the contract), the generated specifiers are written again, and the ones you added (`ORPCError` beside `os`) are kept while your code still reads them; a side-effect import (`import '@orpc/server/extensions/callable'`) is kept as it is
 
 New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none. A handler that takes what a stub takes (`async () =>` or `async ({ input }) =>`) has that argument written again on every run, so it follows the document; any other argument, such as `async ({ input, context }) =>`, is yours and is kept as you wrote it. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 

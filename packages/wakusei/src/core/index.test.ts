@@ -647,10 +647,14 @@ export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler
     expect(read('src/handlers/ABC.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
+export const helper = 'kept ABC'
+
 export const getABC = os.meta(openapi({ method: 'GET', path: '/ABC' })).handler(async () => {})
 `)
     expect(read('src/handlers/Index.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
+
+export const helper2 = 'kept Index'
 
 export const getIndex = os.meta(openapi({ method: 'GET', path: '/Index' })).handler(async () => {})
 `)
