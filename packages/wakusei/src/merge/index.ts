@@ -9,8 +9,9 @@ import type {
 import { descendantsWhere, parseSource, textOf } from '../helper/syntax.js'
 
 /**
- * The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded.
- * The route is `.meta(openapi(...))`; `.route(...)` is what a file written for oRPC 1 has.
+ * The chain calls the generator writes; any other call (`.use()`, `.errors()`) is re-inserted
+ * before the one it preceded. The route is `.meta(openapi(...))`; `.route(...)` is what a
+ * file written for oRPC 1 has.
  */
 const GENERATED_METHODS: ReadonlySet<string> = new Set([
   'route',
@@ -25,7 +26,8 @@ const ROUTE_METHODS: ReadonlySet<string> = new Set(['route', 'meta'])
 
 /**
  * The generated calls in the order the generator writes them, the route standing for
- * `.meta()` and `.route()` alike: a `.use()` whose call is gone goes before the next one there is.
+ * `.meta()` and `.route()` alike: a call of the user's whose generated call is gone goes
+ * before the next one there is.
  */
 const GENERATED_ORDER = ['meta', 'input', 'output', 'handler'] as const
 
@@ -73,10 +75,19 @@ type Handler = {
 }
 
 type Customization = {
+  /**
+   * What the chain starts from, up to its first generated call, as written: a builder of
+   * the user's (`base`, `authed.getItems`, `os.$context<Context>().use(auth)`). `undefined`
+   * for the generator's own, `os` (or `os.getItems` in a template).
+   */
+  readonly root: string | undefined
   /** `undefined` for the stub the generator writes, which is no one's code. */
   readonly handler: Handler | undefined
-  /** `.use(...)` calls, each with the generated call it stood before. */
-  readonly useNodes: readonly { readonly text: string; readonly beforeMethod: string }[]
+  /**
+   * The calls the generator does not write between its own (`.use(...)`, `.errors({...})`), as
+   * written, each with the generated call it stood before.
+   */
+  readonly calls: readonly { readonly text: string; readonly beforeMethod: string }[]
   /** Whatever follows `.handler(...)` (`.callable()`, `.actionable()`, …). */
   readonly postHandler: string
 }
@@ -261,30 +272,64 @@ function handlerOf(code: string, call: CallExpression | undefined): Handler | un
   return { text: textOf(code, span), body: body === undefined ? undefined : textOf(code, body) }
 }
 
+function isGeneratedMethod(method: string | undefined) {
+  return method !== undefined && GENERATED_METHODS.has(method)
+}
+
+/** The object the first generated call of a chain is made on: `os` in `os.meta(…)`. */
+function rootOf(procedure: Procedure) {
+  const callee = procedure.calls.find((entry) => isGeneratedMethod(entry.method))?.call.callee
+  return callee?.type === 'MemberExpression' ? callee.object : undefined
+}
+
 function extractCustomization(source: Source, procedure: Procedure): Customization {
   const { code } = source
   const handlerCall = findCall(procedure, 'handler')
+  const first = procedure.calls.findIndex((entry) => isGeneratedMethod(entry.method))
   // What follows `.handler()`, a `.use()` among it, is kept as the text after it.
   const handlerIndex = procedure.calls.findIndex((entry) => entry.method === 'handler')
-  const beforeHandler =
-    handlerIndex === -1 ? procedure.calls : procedure.calls.slice(0, handlerIndex)
-  const useNodes = beforeHandler
-    .filter((entry) => entry.method === 'use')
-    .map((entry) => ({
-      text: `.use(${entry.call.arguments.map((arg) => textOf(code, arg)).join(', ')})`,
-      beforeMethod: entry.next ?? 'handler',
-    }))
+  const calls = procedure.calls
+    .slice(first + 1, handlerIndex === -1 ? undefined : handlerIndex)
+    .flatMap((entry) => {
+      const { callee } = entry.call
+      if (
+        first === -1 ||
+        isGeneratedMethod(entry.method) ||
+        callee.type !== 'MemberExpression' ||
+        callee.computed
+      ) {
+        return []
+      }
+      return [
+        {
+          text: `.${code.slice(callee.property.start, entry.call.end)}`,
+          beforeMethod: entry.next ?? 'handler',
+        },
+      ]
+    })
+  const root = rootOf(procedure)
+  const rootText = root === undefined ? undefined : textOf(code, root)
   const postHandler =
     handlerCall === undefined ? '' : code.slice(handlerCall.end, procedure.statement.end).trimEnd()
   return {
+    root:
+      rootText === undefined ||
+      [`os`, `os.${procedure.name}`].includes(rootText.replaceAll(/\s/gu, ''))
+        ? undefined
+        : rootText,
     handler: handlerOf(code, handlerCall),
-    useNodes,
+    calls,
     postHandler,
   }
 }
 
 function hasUserCode(custom: Customization) {
-  return custom.handler !== undefined || custom.useNodes.length > 0 || custom.postHandler !== ''
+  return (
+    custom.root !== undefined ||
+    custom.handler !== undefined ||
+    custom.calls.length > 0 ||
+    custom.postHandler !== ''
+  )
 }
 
 /**
@@ -304,10 +349,10 @@ function handlerReplacement(source: Source, procedure: Procedure, custom: Custom
 }
 
 /**
- * The generated call of `procedure` a `.use()` that stood before `method` goes before: that
- * call, or the next one the generator writes after it when the document no longer gives the
- * procedure one (an `.output()` whose response lost its schema). A `.use()` that stood before
- * `.route()` in a file written for oRPC 1 goes before `.meta()`.
+ * The generated call of `procedure` a call of the user's that stood before `method` goes
+ * before: that call, or the next one the generator writes after it when the document no
+ * longer gives the procedure one (an `.output()` whose response lost its schema). A call that
+ * stood before `.route()` in a file written for oRPC 1 goes before `.meta()`.
  */
 function anchorCall(procedure: Procedure, method: string) {
   const from = GENERATED_ORDER.findIndex((each) =>
@@ -324,23 +369,30 @@ function anchorCall(procedure: Procedure, method: string) {
     .find((call) => call !== undefined)
 }
 
-/** Re-applies the user's `.use()` calls, handler and post-handler calls to a generated statement. */
+/**
+ * Re-applies what the user wrote to a generated statement: the builder the chain starts
+ * from, the calls the generator does not write, the handler and the calls after it.
+ */
 function mergeChain(source: Source, procedure: Procedure, custom: Customization) {
   const { start } = procedure.statement
-  const positions = custom.useNodes.flatMap((useNode) => {
-    const callee = anchorCall(procedure, useNode.beforeMethod)?.callee
+  const positions = custom.calls.flatMap((call) => {
+    const callee = anchorCall(procedure, call.beforeMethod)?.callee
     if (callee?.type !== 'MemberExpression' || callee.computed) return []
-    return [{ pos: callee.property.start - 1, text: useNode.text }]
+    return [{ pos: callee.property.start - 1, text: call.text }]
   })
-  // The `.use()` calls that go before one call keep the order they were written in.
-  const useInsertions = [...Map.groupBy(positions, (entry) => entry.pos)].map(([pos, entries]) => ({
+  // The calls that go before one call keep the order they were written in.
+  const insertions = [...Map.groupBy(positions, (entry) => entry.pos)].map(([pos, entries]) => ({
     start: pos,
     end: pos,
     insert: entries.map((entry) => entry.text).join(''),
   }))
+  const root = rootOf(procedure)
   // Positions in the file, applied last first to the text of the statement.
   const replacements = [
-    ...useInsertions,
+    ...(custom.root === undefined || root === undefined
+      ? []
+      : [{ start: root.start, end: root.end, insert: custom.root }]),
+    ...insertions,
     ...handlerReplacement(source, procedure, custom),
   ].toSorted((a, b) => b.start - a.start)
   const merged = replacements.reduce(
@@ -580,14 +632,30 @@ export function mergeProcedureFile(
       .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
     ...kept.flatMap((entry) => declaredNames(entry.statement)),
   ])
+  // A stable sort: the statements that go to one place keep their order.
+  const placed = [
+    ...kept,
+    ...sections.map((section, index) => ({ at: index + 0.5, text: section.text })),
+  ]
+    .toSorted((a, b) => a.at - b.at)
+    .map((part) => part.text)
+  const rest = placed.join('\n\n')
+  // What the rest reads, or `undefined` for a rest that does not parse.
+  const restNames = parse(rest).errors.length > 0 ? undefined : identifierNames(rest)
   const parts = [
     ...preamble
-      .filter((statement) => !declaredNames(statement).some((name) => users.has(name)))
+      .filter((statement) => {
+        const names = declaredNames(statement)
+        return (
+          !names.some((name) => users.has(name)) &&
+          // A builder no procedure starts from any more is left out.
+          (names.length === 0 ||
+            restNames === undefined ||
+            names.some((name) => restNames.has(name)))
+        )
+      })
       .map((statement) => textOf(generated, statement)),
-    // A stable sort: the statements that go to one place keep their order.
-    ...[...kept, ...sections.map((section, index) => ({ at: index + 0.5, text: section.text }))]
-      .toSorted((a, b) => a.at - b.at)
-      .map((part) => part.text),
+    ...placed,
   ]
   const code = parts.join('\n\n')
   // A merged file that does not parse reads every name, so no import is lost on the way.
@@ -722,11 +790,11 @@ function isSameCustomization(a: Customization, b: Customization) {
     // A handler whose head is the generator's is the same whatever that head reads now.
     (a.handler?.body ?? a.handler?.text) === (b.handler?.body ?? b.handler?.text) &&
     a.postHandler === b.postHandler &&
-    a.useNodes.length === b.useNodes.length &&
-    a.useNodes.every(
-      (node, index) =>
-        node.text === b.useNodes[index]?.text &&
-        node.beforeMethod === b.useNodes[index].beforeMethod,
+    a.root === b.root &&
+    a.calls.length === b.calls.length &&
+    a.calls.every(
+      (call, index) =>
+        call.text === b.calls[index]?.text && call.beforeMethod === b.calls[index].beforeMethod,
     )
   )
 }

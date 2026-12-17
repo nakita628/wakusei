@@ -162,7 +162,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
         '\n' +
-        "export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).use(logMiddleware, input=>input).output(z.object({items:z.array(z.string())})).handler(async({input})=>{return {items:[]}})\n",
+        "export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).use(logMiddleware,input=>input).output(z.object({items:z.array(z.string())})).handler(async({input})=>{return {items:[]}})\n",
     )
   })
 
@@ -312,7 +312,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
         "import * as z from 'zod/v4'\n" +
         "import {db} from '../db.js'\n" +
         '\n' +
-        "export const listPosts=os.use(auth).route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional(),cursor:z.string().optional()})).use(logMiddleware, input=>input).output(z.object({items:z.array(z.string()),next:z.string().optional()})).handler(async({input})=>{return db.find()}).callable()\n",
+        "export const listPosts=os.use(auth).route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional(),cursor:z.string().optional()})).use(logMiddleware,input=>input).output(z.object({items:z.array(z.string()),next:z.string().optional()})).handler(async({input})=>{return db.find()}).callable()\n",
     )
     const second = mergeProcedureFile(first, generatedV2)
     expect(second).toBe(first)
@@ -684,6 +684,121 @@ ${stub('()', '{}')}`
     )
   })
 
+  it('keeps the builder a chain starts from and .errors(), and drops the import nothing reads', () => {
+    const existing = `import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+import { base } from '../orpc'
+
+export const getItems = base
+  .meta(openapi({ method: 'GET', path: '/items', successDescription: 'Items' }))
+  .errors({ UNAUTHORIZED: {} })
+  .output(z.array(z.string()))
+  .handler(async ({ context, errors }) => {
+    if (!context.headers.has('authorization')) throw errors.UNAUTHORIZED()
+    return ['a']
+  })
+`
+    const generated = `import {os} from '@orpc/server'
+import {openapi} from '@orpc/openapi'
+import * as z from 'zod'
+
+export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).output(z.array(z.string())).handler(async()=>{})
+`
+    const first = mergeProcedureFile(existing, generated)
+    expect(first).toBe(
+      "import {openapi} from '@orpc/openapi'\n" +
+        "import * as z from 'zod'\n" +
+        "import { base } from '../orpc'\n" +
+        '\n' +
+        'export const getItems=base.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).errors({ UNAUTHORIZED: {} }).output(z.array(z.string())).handler(async ({ context, errors }) => {\n' +
+        "    if (!context.headers.has('authorization')) throw errors.UNAUTHORIZED()\n" +
+        "    return ['a']\n" +
+        '  })\n',
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it('keeps a call the generator does not write before the next generated call when its own is gone', () => {
+    const existing = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).$meta<{ cache: true }>({ cache: true }).output(z.string()).handler(async()=>{return 'ok'})
+`
+    const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
+`
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).$meta<{ cache: true }>({ cache: true }).handler(async()=>{return 'ok'})\n`,
+    )
+  })
+
+  it('keeps a builder of the user on a procedure whose handler is still the stub', () => {
+    const existing = `import {base} from '../orpc'
+
+export const getPets=base.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
+`
+    const generated = `import {os} from '@orpc/server'
+
+${stub('()', '{}')}`
+    expect(mergeProcedureFile(existing, generated)).toBe(
+      "import {base} from '../orpc'\n" +
+        '\n' +
+        'export const getPets=base.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})\n',
+    )
+  })
+
+  it('keeps the builder a procedure of a template starts from', () => {
+    const existing = `import { implement } from '@orpc/server'
+import { contract } from '../contract'
+import { auth } from '../auth'
+
+const os = implement(contract)
+const authed = os.use(auth)
+
+export const getItems = authed.getItems.handler(async () => ['a'])
+export const postItems = os.postItems.handler(async ({ input }) => input)
+`
+    const generated = `import {implement} from '@orpc/server'
+import {contract} from '../contract'
+
+const os=implement(contract)
+
+export const getItems=os.getItems.handler(async()=>{})
+export const postItems=os.postItems.handler(async({input})=>{})
+`
+    expect(mergeProcedureFile(existing, generated, new Set(['../contract']))).toBe(
+      "import {implement} from '@orpc/server'\n" +
+        "import {contract} from '../contract'\n" +
+        "import { auth } from '../auth'\n" +
+        '\n' +
+        'const os=implement(contract)\n' +
+        '\n' +
+        'const authed = os.use(auth)\n' +
+        '\n' +
+        "export const getItems=authed.getItems.handler(async()=>['a'])\n" +
+        '\n' +
+        'export const postItems=os.postItems.handler(async({input})=>input)\n',
+    )
+  })
+
+  it('drops the builder of a template no procedure reads any more, with its imports', () => {
+    const existing = `import { implement } from '@orpc/server'
+import { contract } from '../contract'
+
+export const getItems = implement(contract).$context<{ headers: Headers }>().getItems.handler(async ({ context }) => [context.headers.get('x-user')])
+`
+    const generated = `import {implement} from '@orpc/server'
+import {contract} from '../contract'
+
+const os=implement(contract)
+
+export const getItems=os.getItems.handler(async()=>{})
+`
+    expect(mergeProcedureFile(existing, generated, new Set(['../contract']))).toBe(
+      "import {implement} from '@orpc/server'\n" +
+        "import {contract} from '../contract'\n" +
+        '\n' +
+        "export const getItems=implement(contract).$context<{ headers: Headers }>().getItems.handler(async ({ context }) => [context.headers.get('x-user')])\n",
+    )
+  })
+
   it('returns the generated file as is when the existing one has no procedures', () => {
     const generated = `import {os} from '@orpc/server'
 
@@ -842,6 +957,22 @@ export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{re
 
 export const getB=os.route({method:'GET',path:'/b'}).handler(async({input})=>{})
 `
+
+  it('carries the builder a chain starts from and a call the generator does not write', () => {
+    const existing = `import {base} from '../orpc'
+
+export const getB=base.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
+`
+    expect(mergeProcedureBodies(existing, CODE)).toBe(`import {os} from '@orpc/server'
+import {db} from '../db'
+import {base} from '../orpc'
+
+export const getA=os.route({method:'GET',path:'/a'}).handler(async({input})=>{return db.a()})
+
+export const getB=base.route({method:'GET',path:'/b'}).errors({NOT_FOUND:{}}).handler(async({input})=>{})
+`)
+    expect(isCarriedWhole(existing, [mergeProcedureBodies(existing, CODE)])).toBe(true)
+  })
 
   it('carries the body, the middleware and the calls after the handler of a stub', () => {
     const existing = `import {os} from '@orpc/server'
