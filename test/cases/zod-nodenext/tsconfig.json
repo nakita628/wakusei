@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // NodeNext reads the output as ES modules (test/package.json has "type": "module"), whose
+  // relative imports must name their files: what `importExtension: '.js'` writes.
+  "compilerOptions": { "module": "NodeNext", "moduleResolution": "NodeNext" },
+  "include": ["../../__generated__/zod-nodenext/**/*"]
+}

@@ -1,7 +1,9 @@
-// Handler bodies a user wrote before regenerating. Only the `.handler(...)` bodies matter:
-// wakusei merges them into the regenerated procedures, which is part of what the cases
-// that copy this overlay check. On its own this file is not valid (`os` is the generated
-// chain's), so it is left out of lint and typecheck; the merged result is checked instead.
+// Handler bodies a user wrote before regenerating. Here only the `.handler(...)` bodies matter
+// (users.ts adds a helper and the import it reads): wakusei merges them into the
+// regenerated procedures, which is part of what the cases that copy this overlay check. On
+// its own this file is not valid (`os` is the generated chain's), so it is left out of lint
+// and typecheck; the merged result is checked instead. A procedure with no body here, such as
+// `headPostsPostId`, stays the generated stub, which answers 501.
 
 export const getPosts = os.handler(async ({ input }) => {
   return [{ id: input.limit ?? 1, title: 'post', status: input.status ?? 'draft' }]
@@ -27,6 +29,29 @@ export const putPostsPostId = os.handler(async ({ input }) => {
 
 export const deletePostsPostId = os.handler(async () => {
   return undefined
+})
+
+// A body whose properties are checked together stays apart from the path parameter.
+export const patchPostsPostId = os.handler(async ({ input }) => {
+  return {
+    id: input.params.postId,
+    title: input.body.title ?? 'untitled',
+    status: input.body.status ?? 'draft',
+  }
+})
+
+// Two documented 2xx answers: the handler picks the status, and 201 comes with its Location.
+export const postPostsPostIdLikes = os.handler(async ({ input }) => {
+  return { status: 201, headers: { location: `/posts/${input.postId}/likes` }, body: { count: 1 } }
+})
+
+// A multipart form: the File arrives as it was sent, next to the path parameter.
+export const postPostsPostIdAttachments = os.handler(async ({ input }) => {
+  return {
+    name: input.file.name,
+    size: input.file.size,
+    ...(input.caption === undefined ? {} : { caption: input.caption }),
+  }
 })
 
 // An expression body: the whole argument of `.handler(...)` is the user's, not only a block.

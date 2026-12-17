@@ -3,15 +3,19 @@ import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import {
   CreatePostSchema,
+  LikesSchema,
   NodeSchema,
   PostSchema,
   PostStatusSchema,
   User2Schema,
+  UserSchema,
 } from '@packages/schemas'
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts', summary: 'List posts' }))
+    .meta(
+      openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }),
+    )
     .input(
       z.object({
         limit: z
@@ -32,7 +36,14 @@ export const contract = {
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}', successDescription: 'The post' }))
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}',
+        operationId: 'getPost',
+        successDescription: 'The post',
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -45,6 +56,21 @@ export const contract = {
       }),
     )
     .output(PostSchema),
+  headPostsPostId: oc
+    .meta(
+      openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }),
+    )
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    ),
   putPostsPostId: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))
     .input(
@@ -61,18 +87,57 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        successStatus: 204,
+        inputStructure: 'detailed',
+      }),
+    )
     .input(
       z.object({
-        postId: z.preprocess(
-          (val) =>
-            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
-              ? globalThis.Number(val)
-              : val,
-          z.number().int().min(1),
-        ),
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        query: z.object({ cascade: z.stringbool().exactOptional() }).exactOptional(),
       }),
     ),
+  patchPostsPostId: oc
+    .meta(
+      openapi({
+        method: 'PATCH',
+        path: '/posts/{postId}',
+        successDescription: 'Patched',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        body: z
+          .looseObject({
+            title: z.string().min(1).exactOptional(),
+            status: PostStatusSchema.exactOptional(),
+          })
+          .refine((val) => globalThis.Object.keys(val).length >= 1),
+      }),
+    )
+    .output(PostSchema),
   putPostsPostIdRatings: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
     .input(
@@ -91,10 +156,102 @@ export const contract = {
       }),
     )
     .output(z.array(z.int())),
+  postPostsPostIdLikes: oc
+    .meta(openapi({ method: 'POST', path: '/posts/{postId}/likes', outputStructure: 'detailed' }))
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+    )
+    .output(
+      z.union([
+        z.object({
+          status: z.literal(200).meta({ description: 'Already liked' }),
+          body: LikesSchema,
+        }),
+        z.object({
+          status: z.literal(201).meta({ description: 'Liked' }),
+          headers: z.object({ location: z.string() }),
+          body: LikesSchema,
+        }),
+      ]),
+    ),
+  postPostsPostIdAttachments: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/attachments',
+        successStatus: 201,
+        successDescription: 'Attached',
+      }),
+    )
+    .input(
+      z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+        file: z.file(),
+        caption: z.string().exactOptional(),
+      }),
+    )
+    .output(
+      z.object({ name: z.string(), size: z.int().min(0), caption: z.string().exactOptional() }),
+    ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(z.object({ id: z.string() }))
     .output(User2Schema),
+  getMe: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/me',
+        successDescription: 'The caller',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(z.object({ headers: z.object({ 'x-user-id': z.string() }) }))
+    .output(
+      z.object({
+        user: User2Schema,
+        profile: z
+          .intersection(
+            UserSchema,
+            z.any().refine(
+              (val) =>
+                typeof val !== 'object' ||
+                val === null ||
+                globalThis.Array.isArray(val) ||
+                z
+                  .looseObject({})
+                  .refine((val) => ['login'].every((key) => globalThis.Object.hasOwn(val, key)))
+                  .safeParse(val).success,
+            ),
+          )
+          .exactOptional(),
+      }),
+    ),
+  postSubscriptions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/subscriptions',
+        successStatus: 201,
+        successDescription: 'Subscribed',
+      }),
+    )
+    .input(z.object({ email: z.string(), weekly: z.stringbool().exactOptional() }))
+    .output(z.object({ email: z.string(), weekly: z.boolean() })),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
 } as const

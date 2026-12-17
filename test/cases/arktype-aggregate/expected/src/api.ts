@@ -111,6 +111,10 @@ export const ErrorSchema = type({ message: 'string' })
 
 export type ErrorSchema = typeof ErrorSchema.infer
 
+export const LikesSchema = type({ count: 'number.integer >= 0' })
+
+export type LikesSchema = typeof LikesSchema.infer
+
 export const BadRequestResponse = {
   description: 'Bad request',
   content: { 'application/json': { schema: ErrorSchema } },

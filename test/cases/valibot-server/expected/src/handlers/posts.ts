@@ -1,10 +1,10 @@
-import { os } from '@orpc/server'
+import { os, ORPCError } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
-import { CreatePostSchema, PostSchema, PostStatusSchema } from '../components'
+import { CreatePostSchema, LikesSchema, PostSchema, PostStatusSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts', summary: 'List posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }))
   .input(
     v.object({
       limit: v.optional(
@@ -36,7 +36,14 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}', successDescription: 'The post' }))
+  .meta(
+    openapi({
+      method: 'GET',
+      path: '/posts/{postId}',
+      operationId: 'getPost',
+      successDescription: 'The post',
+    }),
+  )
   .input(
     v.object({
       postId: v.pipe(
@@ -61,6 +68,25 @@ export const getPostsPostId = os
     }
   })
 
+export const headPostsPostId = os
+  .meta(openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }))
+  .input(
+    v.object({
+      postId: v.pipe(
+        v.string(),
+        v.regex(/^-?(?:0|[1-9]\d*)$/),
+        v.metadata({ type: 'integer', minimum: 1 }),
+        v.transform((input) => globalThis.Number(input)),
+        v.number(),
+        v.safeInteger(),
+        v.minValue(1),
+      ),
+    }),
+  )
+  .handler(async ({ input }) => {
+    throw new ORPCError('NOT_IMPLEMENTED')
+  })
+
 export const putPostsPostId = os
   .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))
   .input(
@@ -83,22 +109,86 @@ export const putPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      successStatus: 204,
+      inputStructure: 'detailed',
+    }),
+  )
   .input(
     v.object({
-      postId: v.pipe(
-        v.string(),
-        v.regex(/^-?(?:0|[1-9]\d*)$/),
-        v.metadata({ type: 'integer', minimum: 1 }),
-        v.transform((input) => globalThis.Number(input)),
-        v.number(),
-        v.safeInteger(),
-        v.minValue(1),
+      params: v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+      }),
+      query: v.optional(
+        v.object({
+          cascade: v.optional(
+            v.pipe(
+              v.string(),
+              v.metadata({ type: 'boolean' }),
+              v.pipe(
+                v.string(),
+                v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),
+                v.transform((input) => /^(?:true|1|yes|on|y|enabled)$/i.test(input)),
+              ),
+            ),
+          ),
+        }),
       ),
     }),
   )
   .handler(async ({ input }) => {
     return undefined
+  })
+
+export const patchPostsPostId = os
+  .meta(
+    openapi({
+      method: 'PATCH',
+      path: '/posts/{postId}',
+      successDescription: 'Patched',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    v.object({
+      params: v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+      }),
+      body: v.pipe(
+        v.looseObject({
+          title: v.exactOptional(v.pipe(v.string(), v.minCodePoints(1))),
+          status: v.exactOptional(PostStatusSchema),
+        }),
+        v.check((input) => globalThis.Object.keys(input).length >= 1),
+      ),
+    }),
+  )
+  .output(PostSchema)
+  .handler(async ({ input }) => {
+    return {
+      id: input.params.postId,
+      title: input.body.title ?? 'untitled',
+      status: input.body.status ?? 'draft',
+    }
   })
 
 export const putPostsPostIdRatings = os
@@ -138,3 +228,78 @@ export const putPostsPostIdRatings = os
   .handler(async ({ input }) =>
     input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
   )
+
+export const postPostsPostIdLikes = os
+  .meta(openapi({ method: 'POST', path: '/posts/{postId}/likes', outputStructure: 'detailed' }))
+  .input(
+    v.object({
+      postId: v.pipe(
+        v.string(),
+        v.regex(/^-?(?:0|[1-9]\d*)$/),
+        v.metadata({ type: 'integer', minimum: 1 }),
+        v.transform((input) => globalThis.Number(input)),
+        v.number(),
+        v.safeInteger(),
+        v.minValue(1),
+      ),
+    }),
+  )
+  .output(
+    v.union([
+      v.object({
+        status: v.pipe(v.literal(200), v.description('Already liked')),
+        body: LikesSchema,
+      }),
+      v.object({
+        status: v.pipe(v.literal(201), v.description('Liked')),
+        headers: v.object({ location: v.string() }),
+        body: LikesSchema,
+      }),
+    ]),
+  )
+  .handler(async ({ input }) => {
+    return {
+      status: 201,
+      headers: { location: `/posts/${input.postId}/likes` },
+      body: { count: 1 },
+    }
+  })
+
+export const postPostsPostIdAttachments = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/attachments',
+      successStatus: 201,
+      successDescription: 'Attached',
+    }),
+  )
+  .input(
+    v.object({
+      postId: v.pipe(
+        v.string(),
+        v.regex(/^-?(?:0|[1-9]\d*)$/),
+        v.metadata({ type: 'integer', minimum: 1 }),
+        v.transform((input) => globalThis.Number(input)),
+        v.number(),
+        v.safeInteger(),
+        v.minValue(1),
+      ),
+      file: v.file(),
+      caption: v.optional(v.string()),
+    }),
+  )
+  .output(
+    v.object({
+      name: v.string(),
+      size: v.pipe(v.number(), v.integer(), v.minValue(0)),
+      caption: v.exactOptional(v.string()),
+    }),
+  )
+  .handler(async ({ input }) => {
+    return {
+      name: input.file.name,
+      size: input.file.size,
+      ...(input.caption === undefined ? {} : { caption: input.caption }),
+    }
+  })

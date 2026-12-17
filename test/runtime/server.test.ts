@@ -11,30 +11,39 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const generated = path.resolve(import.meta.dirname, '..', '__generated__')
 
-/** A request against one case's router, answered with its status and parsed body. */
+/** The init of a request: a form body as it is, so that it keeps its own type; any other as JSON. */
+function makeInit(method: string, body: unknown, headers: HeadersInit | undefined): RequestInit {
+  const init = { method, headers: new Headers(headers) }
+  if (body === undefined) return init
+  if (body instanceof FormData || body instanceof URLSearchParams) return { ...init, body }
+  init.headers.set('content-type', 'application/json')
+  return { ...init, body: JSON.stringify(body) }
+}
+
+/**
+ * A request against one case's router, answered with its status, its parsed body and its
+ * `Location` header when it has one.
+ */
 async function makeRequest(name: string) {
   const router: AnyRouter = await import(
     pathToFileURL(path.join(generated, name, 'src', 'handlers', 'index.ts')).href
   )
   const handler = new OpenAPIHandler(router)
-  return async (method: string, url: string, body?: unknown) => {
+  return async (method: string, url: string, body?: unknown, headers?: HeadersInit) => {
     const { matched, response } = await handler.handle(
-      new Request(`http://localhost${url}`, {
-        method,
-        ...(body === undefined
-          ? {}
-          : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-      }),
+      new Request(`http://localhost${url}`, makeInit(method, body, headers)),
     )
     if (!matched) return { status: 'unmatched' }
     const text = await response.text()
     const parsed: unknown = text === '' ? undefined : JSON.parse(text)
+    const location = response.headers.get('location')
     return {
       status: response.status,
       body:
         response.status >= 400 && typeof parsed === 'object' && parsed !== null && 'code' in parsed
           ? { code: parsed.code }
           : parsed,
+      ...(location === null ? {} : { location }),
     }
   }
 }
@@ -128,6 +137,115 @@ describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template']
       await request('POST', '/postPublished', { id: 1, title: 'published', status: 'published' }),
     ).toStrictEqual({ status: 200, body: undefined })
   })
+
+  it('routes HEAD on its own, leaves OPTIONS out, and answers a stub with 501', async () => {
+    const request = await makeRequest(name)
+    expect(await request('HEAD', '/posts/5')).toStrictEqual({
+      status: 501,
+      body: { code: 'NOT_IMPLEMENTED' },
+    })
+    expect(await request('HEAD', '/posts/0')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('OPTIONS', '/posts')).toStrictEqual({ status: 'unmatched' })
+  })
+
+  it('reads the query of a DELETE, and checks the properties of a body together', async () => {
+    const request = await makeRequest(name)
+    expect(await request('DELETE', '/posts/3?cascade=true')).toStrictEqual({
+      status: 204,
+      body: undefined,
+    })
+    expect(await request('DELETE', '/posts/3?cascade=maybe')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('PATCH', '/posts/3', { title: 'x' })).toStrictEqual({
+      status: 200,
+      body: { id: 3, title: 'x', status: 'draft' },
+    })
+    // minProperties: 1
+    expect(await request('PATCH', '/posts/3', {})).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
+
+  it('answers with the status the handler picks, and the header that status requires', async () => {
+    const request = await makeRequest(name)
+    expect(await request('POST', '/posts/5/likes')).toStrictEqual({
+      status: 201,
+      body: { count: 1 },
+      location: '/posts/5/likes',
+    })
+  })
+
+  it('takes a header parameter, a multipart form and a URL-encoded form', async () => {
+    const request = await makeRequest(name)
+    expect(await request('GET', '/me', undefined, { 'x-user-id': 'u1' })).toStrictEqual({
+      status: 200,
+      body: { user: { id: 'u1' } },
+    })
+    expect(await request('GET', '/me')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    const form = new FormData()
+    form.set('file', new File(['hello'], 'hello.txt', { type: 'text/plain' }))
+    form.set('caption', 'greeting')
+    expect(await request('POST', '/posts/5/attachments', form)).toStrictEqual({
+      status: 201,
+      body: { name: 'hello.txt', size: 5, caption: 'greeting' },
+    })
+    expect(await request('POST', '/posts/5/attachments', new FormData())).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    // The values of a URL-encoded form are read from their text; the handler is still a stub.
+    expect(
+      await request(
+        'POST',
+        '/subscriptions',
+        new URLSearchParams({ email: 'a@b.c', weekly: 'true' }),
+      ),
+    ).toStrictEqual({ status: 501, body: { code: 'NOT_IMPLEMENTED' } })
+    expect(
+      await request(
+        'POST',
+        '/subscriptions',
+        new URLSearchParams({ email: 'a@b.c', weekly: 'maybe' }),
+      ),
+    ).toStrictEqual({ status: 400, body: { code: 'BAD_REQUEST' } })
+  })
+
+  it('keeps a helper of the handler file and the import it reads', async () => {
+    const request = await makeRequest(name)
+    expect(await request('GET', '/users/missing')).toStrictEqual({
+      status: 404,
+      body: { code: 'NOT_FOUND' },
+    })
+  })
+})
+
+// No overlay: every procedure is the generated stub. zod-nodenext imports with `.js`, as Node
+// resolves it; the stubs of zod-single import the contract from its one file.
+describe.each(['zod-nodenext', 'zod-single'])('%s', (name) => {
+  it('answers 501 from every stub, once the input is valid', async () => {
+    const request = await makeRequest(name)
+    expect(await request('GET', '/posts?limit=10')).toStrictEqual({
+      status: 501,
+      body: { code: 'NOT_IMPLEMENTED' },
+    })
+    expect(await request('POST', '/posts', { title: 'hi' })).toStrictEqual({
+      status: 501,
+      body: { code: 'NOT_IMPLEMENTED' },
+    })
+    expect(await request('GET', '/posts?limit=0')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
 })
 
 describe('zod-template client', () => {
@@ -157,6 +275,17 @@ describe('zod-template client', () => {
       id: 1,
       title: 'hi',
       status: 'draft',
+    })
+    // Detailed output: the link hands back the status, the headers and the body.
+    const liked = await client.postPostsPostIdLikes({ postId: 5 })
+    expect([liked.status, liked.headers.location, liked.body]).toStrictEqual([
+      201,
+      '/posts/5/likes',
+      { count: 1 },
+    ])
+    // A header parameter is passed in `headers`, under its lower-case name.
+    expect(await client.getMe({ headers: { 'x-user-id': 'u1' } })).toStrictEqual({
+      user: { id: 'u1' },
     })
     const rejected = await client.getPosts({ limit: 0 }).catch((error: unknown) => error)
     // The error as oRPC serializes it: what the client was sent.
