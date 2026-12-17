@@ -7,6 +7,7 @@ import { Console, Effect, Fiber, Stdio } from 'effect'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import { wakusei } from './index.js'
+import { isInputChange } from './watch.js'
 
 // Its own file: every case here forks a watcher that has to be interrupted, which does not
 // fit the run-to-completion shape of the rest of the CLI suite.
@@ -103,6 +104,16 @@ async function writeUntil(
     return attempt()
   }
   return attempt()
+}
+
+/**
+ * Waits until `count` has not changed for `quietMs`, and answers it: the passes a change
+ * started are over once the watcher has been quiet for a while.
+ */
+async function settled(count: () => number, quietMs = 1500): Promise<number> {
+  const before = count()
+  await new Promise((resolve) => setTimeout(resolve, quietMs))
+  return count() === before ? before : settled(count, quietMs)
 }
 
 function contractConfig(input: string, output: string, schema = 'zod') {
@@ -223,6 +234,50 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
     }
   })
 
+  it('reruns for the input documents, not for what installs and tools write beside them', async () => {
+    const dir = useTmpDir('wakusei-watch-ignored-')
+    const input = path.join(dir, 'openapi.json')
+    const contract = path.join(dir, 'contract.ts')
+    fs.writeFileSync(input, JSON.stringify(minimalOpenapi))
+    fs.writeFileSync(
+      path.join(dir, 'wakusei.config.ts'),
+      contractConfig('./openapi.json', './contract.ts'),
+    )
+    fs.mkdirSync(path.join(dir, 'node_modules', 'pkg'), { recursive: true })
+    fs.mkdirSync(path.join(dir, '.git'))
+
+    const cli = startCli(['--watch'])
+    const passes = () =>
+      cli
+        .output()
+        .split('\n')
+        .filter((line) => line.startsWith('🪐 wakusei:')).length
+    try {
+      await expect(until(() => cli.output().includes('👀 Watching'))).resolves.toBe(true)
+      // A pass for an edit to the document says the watcher is up.
+      await expect(
+        writeUntil(input, JSON.stringify(withWidgets), () =>
+          fs.readFileSync(contract, 'utf8').includes('getWidgets'),
+        ),
+      ).resolves.toBe(true)
+      const before = await settled(passes)
+
+      fs.writeFileSync(path.join(dir, 'node_modules', 'pkg', 'package.json'), '{}')
+      fs.writeFileSync(path.join(dir, '.git', 'state.json'), '{}')
+      await expect(settled(passes, 2000)).resolves.toBe(before)
+
+      await expect(
+        writeUntil(
+          input,
+          JSON.stringify(minimalOpenapi),
+          () => !fs.readFileSync(contract, 'utf8').includes('getWidgets'),
+        ),
+      ).resolves.toBe(true)
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(cli.fiber))
+    }
+  })
+
   it('rejects --watch alongside a one-shot <input>', async () => {
     const dir = useTmpDir('wakusei-watch-one-shot-')
     const input = path.join(dir, 'openapi.json')
@@ -235,5 +290,27 @@ describe('wakusei --watch', { timeout: 300_000 }, () => {
     expect(cli.output().split('\n').at(-1)?.trim()).toBe(
       '--watch runs a config file, so it cannot be combined with <input>, --output or --schema.',
     )
+  })
+})
+
+describe('isInputChange', () => {
+  it.each([
+    ['openapi.yaml', true],
+    ['models/pet.yml', true],
+    ['shared/common.json', true],
+    ['main.tsp', true],
+    ['node_modules/pkg/package.json', false],
+    ['packages/web/node_modules/pkg/package.json', false],
+    ['node_modules\\pkg\\package.json', false],
+    ['.git/state.json', false],
+    ['.vscode/settings.json', false],
+    ['.prettierrc.json', false],
+    ['src/app.ts', false],
+  ])('%s → %s', (file, expected) => {
+    expect(isInputChange(file, 'openapi.yaml')).toBe(expected)
+  })
+
+  it('counts the input document whatever its name', () => {
+    expect(isInputChange('.openapi.yaml', '.openapi.yaml')).toBe(true)
   })
 })
