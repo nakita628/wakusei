@@ -160,6 +160,29 @@ function isJoinable(body: Schema, resolved: Schema | undefined) {
   )
 }
 
+/** The methods whose compact input oRPC reads from the query, having no body. */
+const QUERY_INPUT_METHODS: ReadonlySet<string> = new Set(['get', 'head'])
+
+/**
+ * Whether oRPC's compact input loses a parameter: it reads the query of a GET or HEAD request
+ * only (the body of any other), and a path parameter takes the place of a query parameter or a
+ * body property of its name. The request keeps its parts then.
+ */
+function isLostInCompact(
+  method: OperationInfo['method'],
+  parameters: readonly { readonly key: string; readonly location: 'path' | 'query' }[],
+  bodyKeys: readonly string[],
+) {
+  const query = parameters.filter((parameter) => parameter.location === 'query')
+  if (query.length > 0 && !QUERY_INPUT_METHODS.has(method)) return true
+  const path = new Set(
+    parameters
+      .filter((parameter) => parameter.location === 'path')
+      .map((parameter) => parameter.key),
+  )
+  return [...query.map((parameter) => parameter.key), ...bodyKeys].some((key) => path.has(key))
+}
+
 /** Later fields whose key already appeared are dropped: a parameter wins over a body property. */
 function dedupeFields(fields: readonly { readonly key: string; readonly code: string }[]) {
   return fields
@@ -173,8 +196,9 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * parameters, its properties join theirs in one object.
  *
  * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
- * of `additionalProperties` only), or one that checks its properties together (see
- * {@link isJoinable}), keeps the request in its parts instead, which is oRPC's `detailed`
+ * of `additionalProperties` only), one that checks its properties together (see
+ * {@link isJoinable}), and parameters the compact input would lose (see
+ * {@link isLostInCompact}) keep the request in its parts instead, which is oRPC's `detailed`
  * input structure: `{params:{…},query:{…},body:…}`, each part present when the operation has
  * it, and `body` required when the request body is.
  */
@@ -208,7 +232,10 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     return { code: `.input(${makeSchemaExpression(body, context)})`, isDetailed: false }
   }
   const resolved = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
-  if (body !== undefined && !isJoinable(body, resolved)) {
+  if (
+    (body !== undefined && !isJoinable(body, resolved)) ||
+    isLostInCompact(operation.method, parameterFields, Object.keys(resolved?.properties ?? {}))
+  ) {
     const parts = (
       [
         ['path', 'params'],
@@ -226,12 +253,17 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
             ),
           ]
     })
-    const bodyField = library.field(
-      'body',
-      makeSchemaExpression(body, context),
-      operation.requestBody?.required === true,
-    )
-    return { code: `.input(${library.object([...parts, bodyField])})`, isDetailed: true }
+    const bodyField =
+      body === undefined
+        ? []
+        : [
+            library.field(
+              'body',
+              makeSchemaExpression(body, context),
+              operation.requestBody?.required === true,
+            ),
+          ]
+    return { code: `.input(${library.object([...parts, ...bodyField])})`, isDetailed: true }
   }
   // A `required` beside a `$ref` requires keys of its component too.
   const required = new Set([...(resolved?.required ?? []), ...(body?.required ?? [])])
