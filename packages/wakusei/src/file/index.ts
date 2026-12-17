@@ -31,6 +31,20 @@ export function exists(path: string) {
   })
 }
 
+/**
+ * Removes a directory that holds nothing, answering whether it did. One that still holds a
+ * file, or does not exist, stays as it is.
+ */
+export function rmdirIfEmpty(dir: string) {
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    if (!(yield* exists(dir)) || (yield* readdir(dir)).length > 0) return false
+    // Node removes a directory only when asked to recurse; it was just read as empty.
+    yield* fs.remove(dir, { recursive: true, force: true })
+    return true
+  })
+}
+
 /** Entry names of a directory. A directory that does not exist reads as empty. */
 export function readdir(dir: string) {
   return Effect.gen(function* () {

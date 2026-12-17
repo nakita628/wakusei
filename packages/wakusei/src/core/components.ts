@@ -5,12 +5,14 @@ import type { OpenAPI } from 'oas-truth'
 import { makeAdapter } from 'oas-truth'
 
 import { emit } from '../emit/index.js'
+import { readFile, rmdirIfEmpty, unlink } from '../file/index.js'
 import type { ComponentKind } from '../generator/components.js'
 import { makeComponentCode, makeComponentDeclarations } from '../generator/components.js'
 import { makeSchemaDeclarations } from '../generator/schemas.js'
 import type { ImportEntry } from '../helper/imports.js'
 import { withImports } from '../helper/imports.js'
 import { makeLibraryImports } from '../helper/library.js'
+import { parseSource } from '../helper/syntax.js'
 import type { Layout, WakuseiConfig } from './layout.js'
 import {
   isSchemasInContract,
@@ -44,6 +46,53 @@ function writeSplitFiles(
       code: makeBarrel(declarations.map((declaration) => declaration.fileName)),
     },
   ]
+}
+
+/**
+ * The modules the barrel `code` of `directory` re-exports, as their paths: `export * from
+ * './item'` is `item.ts`, with an extension in the specifier or without.
+ */
+function barrelModules(code: string, directory: string) {
+  return parseSource(code).program.body.flatMap((statement) => {
+    if (statement.type !== 'ExportAllDeclaration') return []
+    const name = /^\.\/([^/]+?)(?:\.[jt]s)?$/u.exec(statement.source.value)?.[1]
+    return name === undefined ? [] : [path.join(directory, `${name}.ts`)]
+  })
+}
+
+/**
+ * The modules an earlier run wrote in the split directory `directory`: those its barrel,
+ * `index.ts`, re-exports. Read before a run writes over the barrel.
+ */
+export function readGeneratedModules(directory: string) {
+  return Effect.gen(function* () {
+    const code = yield* readFile(path.join(directory, 'index.ts'))
+    return code === null ? [] : barrelModules(code, directory)
+  })
+}
+
+/**
+ * Removes what an earlier run wrote in the split directory `directory` and the latest did not
+ * write again: each module of `previous` (see {@link readGeneratedModules}) not `written`, the
+ * barrel when the run wrote none there, and then the directory, when that leaves it empty. A
+ * file the barrel did not name is not the generator's, and stays. Answers whether anything
+ * was removed.
+ */
+export function removeStaleModules(
+  directory: string,
+  previous: readonly string[],
+  written: ReadonlySet<string>,
+) {
+  return Effect.gen(function* () {
+    const barrel = path.join(directory, 'index.ts')
+    const stale = [
+      ...previous.filter((module) => !written.has(module)),
+      ...(previous.length > 0 && !written.has(barrel) ? [barrel] : []),
+    ]
+    yield* Effect.forEach(stale, unlink, { discard: true })
+    if (stale.length > 0) yield* rmdirIfEmpty(directory)
+    return stale.length > 0
+  })
 }
 
 /**
@@ -146,15 +195,26 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
     return [{ path: file, code: withImports(code, [...libraryImports, ...schemaImports]) }]
   })
   const schemasModule = schemaFiles.length > 0 && !layout.schemas.split ? [layout.schemas.file] : []
-  // One file at a time, stopping at the first failure.
-  return Effect.forEach(
-    [
-      ...schemaFiles,
-      ...splitFiles,
-      ...componentFiles,
-      ...makeComponentsBarrel([...schemasModule, ...componentFiles.map((file) => file.path)]),
-    ],
-    (file) => emit(file.code, file.path),
-    { discard: true },
-  )
+  const files = [
+    ...schemaFiles,
+    ...splitFiles,
+    ...componentFiles,
+    ...makeComponentsBarrel([...schemasModule, ...componentFiles.map((file) => file.path)]),
+  ]
+  const splitDirectories = [
+    ...(layout.schemas.split ? [layout.schemas.file] : []),
+    ...layout.components.filter((target) => target.split).map((target) => target.file),
+  ]
+  return Effect.gen(function* () {
+    const previous = yield* Effect.forEach(splitDirectories, readGeneratedModules)
+    // One file at a time, stopping at the first failure.
+    yield* Effect.forEach(files, (file) => emit(file.code, file.path), { discard: true })
+    // A module of a schema the document no longer has goes; a file of the user's stays.
+    const written = new Set(files.map((file) => file.path))
+    yield* Effect.forEach(
+      splitDirectories,
+      (directory, index) => removeStaleModules(directory, previous[index] ?? [], written),
+      { discard: true },
+    )
+  })
 }

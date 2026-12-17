@@ -334,6 +334,8 @@ Watches your OpenAPI spec and `wakusei.config.ts` for changes, then auto-regener
 
 Requires `wakusei.config.ts` in your project root.
 
+When an edit to the config moves an output, the plugin removes what it wrote at the old place: the file, or the modules and the barrel of a split directory, then the directory when nothing else is left in it. A file of yours stays.
+
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite'
@@ -433,7 +435,9 @@ export default defineConfig({
   // the schemas in src/contract.ts; `components: {}` moves them to src/components/index.ts.
   // `output` (single file) and the per-type fields below are mutually exclusive.
   // `exportTypes` applies only to schemas / parameters / headers / mediaTypes.
-  // `split: true` writes one file per entry into a directory.
+  // `split: true` writes one file per entry into a directory, behind an index.ts barrel.
+  // A run removes the modules of entries the document no longer has (those the barrel
+  // named) and leaves any other file there.
   // `package` names the package an output is written into, for the generated
   // files of other packages: `components.package` goes with `output`.
   components: {

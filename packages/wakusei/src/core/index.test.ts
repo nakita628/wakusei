@@ -2100,6 +2100,46 @@ describe('components', () => {
     )
   })
 
+  it('removes the module of a schema the document no longer has, and keeps the files it did not write', async () => {
+    const config = { components: { schemas: { output: 'src/schemas', split: true } } }
+    await generate(config)
+    fs.writeFileSync('src/schemas/custom-refinements.ts', 'export const refine = 1\n')
+    fs.mkdirSync('src/schemas/extra')
+    fs.writeFileSync('src/schemas/extra/keep.ts', 'export const keep = 1\n')
+    fs.writeFileSync('openapi.yaml', SPEC.replaceAll('CreatePost', 'NewPost'))
+
+    await generate(config)
+
+    expect(listFiles('src/schemas')).toStrictEqual([
+      'custom-refinements.ts',
+      'extra/keep.ts',
+      'index.ts',
+      'newPost.ts',
+      'post.ts',
+    ])
+    expect(read('src/schemas/index.ts')).toBe("export * from './newPost'\nexport * from './post'\n")
+  })
+
+  it('removes a split directory whose entries are all gone, when nothing else is in it', async () => {
+    const config = {
+      input: 'responses.yaml',
+      components: { responses: { output: 'src/responses', split: true } },
+    }
+    await generate(config)
+    expect(listFiles('src/responses')).toStrictEqual(['index.ts', 'notFound.ts'])
+    fs.writeFileSync(
+      'responses.yaml',
+      SPEC_WITH_RESPONSES.replace(
+        '$ref: "#/components/responses/NotFound"',
+        'description: Not Found',
+      ).replace(/ {2}responses:\n {4}NotFound:\n(?: {6,}.*\n)+/u, ''),
+    )
+
+    await generate(config)
+
+    expect(fs.existsSync('src/responses')).toBe(false)
+  })
+
   it('omits schema type aliases when exportSchemasTypes is false', async () => {
     await generate({ exportSchemasTypes: false })
     expect(read('src/components/index.ts')).toBe(`import * as z from 'zod'
