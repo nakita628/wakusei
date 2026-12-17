@@ -849,6 +849,38 @@ describe('header parameters and form bodies', () => {
   })
 })
 
+describe('the operationId of an operation', () => {
+  it('is in the route after the path, in both modes, while the name stays that of method and path', () => {
+    const ops = operationsOf({
+      '/items': {
+        get: {
+          operationId: 'listItems',
+          tags: ['items'],
+          responses: {
+            '200': {
+              description: 'Items',
+              content: json({ type: 'array', items: { type: 'string' } }),
+            },
+          },
+        },
+      },
+    })
+    const chain =
+      'meta(openapi({method:"GET",path:"/items",operationId:"listItems",tags:["items"],successDescription:"Items"})).output(z.array(z.string()))'
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const getItems=os.${chain}.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(`export const contract={getItems:oc.${chain}} as const`)
+  })
+
+  it('is left out when it is empty', () => {
+    const ops = operationsOf({ '/items': { get: { operationId: '', responses: {} } } })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getItems:oc.meta(openapi({method:"GET",path:"/items"}))} as const',
+    )
+  })
+})
+
 describe('a HEAD operation', () => {
   it('is a procedure routed as HEAD, whose query is in the compact input as for GET', () => {
     const ops = operationsOf({

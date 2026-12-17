@@ -132,7 +132,7 @@ export * from './orpc'
 
 ### Operations
 
-Each operation of the document is a procedure, named after its method and path (`getFilesId`), in both modes. A `head` operation is routed as `HEAD`: with oRPC's [HEAD Method Plugin](https://orpc.dev/docs/plugins/head-method), which answers HEAD with the GET procedure of the path, it takes precedence over that. An oRPC route cannot declare OPTIONS or TRACE, so those operations are left out, and the run names each one after what it generated:
+Each operation of the document is a procedure, named after its method and path (`getFilesId`), in both modes. Its route keeps the document's `operationId`, so a document generated back from the router with oRPC's `OpenAPIGenerator` names the operation as the source does. A `head` operation is routed as `HEAD`: with oRPC's [HEAD Method Plugin](https://orpc.dev/docs/plugins/head-method), which answers HEAD with the GET procedure of the path, it takes precedence over that. An oRPC route cannot declare OPTIONS or TRACE, so those operations are left out, and the run names each one after what it generated:
 
 ```text
 🪐 wakusei: openapi.yaml → api.ts (contract, zod) ✅

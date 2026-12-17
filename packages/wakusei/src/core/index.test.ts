@@ -151,7 +151,7 @@ import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     z.object({
       limit: z
@@ -171,7 +171,7 @@ export const getPosts = os
   })
 
 export const postPosts = os
-  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
@@ -179,7 +179,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     z.object({
       postId: z.preprocess(
@@ -195,7 +195,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     z.object({
       postId: z.preprocess(
@@ -274,7 +281,7 @@ import * as v from 'valibot'
 import { CreatePostSchema, PostSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     v.object({
       limit: v.optional(
@@ -297,7 +304,7 @@ export const getPosts = os
   })
 
 export const postPosts = os
-  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
@@ -305,7 +312,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     v.object({
       postId: v.pipe(
@@ -325,7 +332,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     v.object({
       postId: v.pipe(
@@ -353,7 +367,7 @@ import { type } from 'arktype'
 import { CreatePostSchema, PostSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     type({
       'limit?': type('string')
@@ -372,7 +386,7 @@ export const getPosts = os
   })
 
 export const postPosts = os
-  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
@@ -380,7 +394,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     type({
       postId: type('string')
@@ -399,7 +413,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     type({
       postId: type('string')
@@ -421,14 +442,12 @@ export const deletePostsPostId = os
   it('prepends prefix to every route path', async () => {
     await generate({ prefix: '/api/v1' })
     expect(
-      read('src/handlers/posts.ts')
-        .split('\n')
-        .filter((line) => line.includes('.meta(')),
+      [...read('src/handlers/posts.ts').matchAll(/path: '([^']*)'/gu)].map((match) => match[1]),
     ).toStrictEqual([
-      "  .meta(openapi({ method: 'GET', path: '/api/v1/posts' }))",
-      "  .meta(openapi({ method: 'POST', path: '/api/v1/posts', successStatus: 201 }))",
-      "  .meta(openapi({ method: 'GET', path: '/api/v1/posts/{postId}' }))",
-      "  .meta(openapi({ method: 'DELETE', path: '/api/v1/posts/{postId}', successStatus: 204 }))",
+      '/api/v1/posts',
+      '/api/v1/posts',
+      '/api/v1/posts/{postId}',
+      '/api/v1/posts/{postId}',
     ])
   })
 
@@ -1074,7 +1093,7 @@ export type CreatePostSchema = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
     .input(
       z.object({
         limit: z
@@ -1090,11 +1109,13 @@ export const contract = {
     )
     .output(z.array(PostSchema)),
   postPosts: oc
-    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .meta(
+      openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }),
+    )
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
     .input(
       z.object({
         postId: z.preprocess(
@@ -1108,7 +1129,14 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        operationId: 'deletePost',
+        successStatus: 204,
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -1137,7 +1165,7 @@ import { CreatePostSchema, PostSchema } from './components'
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
     .input(
       z.object({
         limit: z
@@ -1153,11 +1181,13 @@ export const contract = {
     )
     .output(z.array(PostSchema)),
   postPosts: oc
-    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .meta(
+      openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }),
+    )
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
     .input(
       z.object({
         postId: z.preprocess(
@@ -1171,7 +1201,14 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        operationId: 'deletePost',
+        successStatus: 204,
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -1518,7 +1555,7 @@ export type CreatePostSchema = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
     .input(
       z.object({
         limit: z
@@ -1534,11 +1571,13 @@ export const contract = {
     )
     .output(z.array(PostSchema)),
   postPosts: oc
-    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .meta(
+      openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }),
+    )
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
     .input(
       z.object({
         postId: z.preprocess(
@@ -1552,7 +1591,14 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        operationId: 'deletePost',
+        successStatus: 204,
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -1581,7 +1627,7 @@ export type CreatePostSchema = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
     .input(
       z.object({
         limit: z
@@ -1597,11 +1643,13 @@ export const contract = {
     )
     .output(z.array(PostSchema)),
   postPosts: oc
-    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .meta(
+      openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }),
+    )
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
     .input(
       z.object({
         postId: z.preprocess(
@@ -1615,7 +1663,14 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        operationId: 'deletePost',
+        successStatus: 204,
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -1640,7 +1695,7 @@ import { CreatePostSchema, PostSchema } from './components'
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts' }))
+    .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
     .input(
       z.object({
         limit: z
@@ -1656,11 +1711,13 @@ export const contract = {
     )
     .output(z.array(PostSchema)),
   postPosts: oc
-    .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+    .meta(
+      openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }),
+    )
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+    .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
     .input(
       z.object({
         postId: z.preprocess(
@@ -1674,7 +1731,14 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        operationId: 'deletePost',
+        successStatus: 204,
+      }),
+    )
     .input(
       z.object({
         postId: z.preprocess(
@@ -1695,7 +1759,7 @@ import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     z.object({
       limit: z
@@ -1715,7 +1779,7 @@ export const getPosts = os
   })
 
 export const postPosts = os
-  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
@@ -1723,7 +1787,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     z.object({
       postId: z.preprocess(
@@ -1739,7 +1803,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     z.object({
       postId: z.preprocess(
@@ -1766,7 +1837,7 @@ describe('a server written for oRPC 1', () => {
       generated
         .replace("import { openapi } from '@orpc/openapi'\n", "import { auth } from '../auth'\n")
         .replace(
-          "export const postPosts = os\n  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))",
+          "export const postPosts = os\n  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))",
           "export const postPosts = os\n  .use(auth)\n  .route({ method: 'POST', path: '/posts', successStatus: 201 })",
         )
         .replace(
@@ -1780,7 +1851,7 @@ import * as z from 'zod'
 import { CreatePostSchema, PostSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     z.object({
       limit: z
@@ -1809,7 +1880,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     z.object({
       postId: z.preprocess(
@@ -1825,7 +1896,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     z.object({
       postId: z.preprocess(
@@ -1848,7 +1926,7 @@ import { CreatePostSchema, PostSchema } from '../components'
 import { auth } from '../auth'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))
   .input(
     z.object({
       limit: z
@@ -1869,7 +1947,7 @@ export const getPosts = os
 
 export const postPosts = os
   .use(auth)
-  .meta(openapi({ method: 'POST', path: '/posts', successStatus: 201 }))
+  .meta(openapi({ method: 'POST', path: '/posts', operationId: 'createPost', successStatus: 201 }))
   .input(CreatePostSchema)
   .output(PostSchema)
   .handler(async ({ input }) => {
@@ -1877,7 +1955,7 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}' }))
+  .meta(openapi({ method: 'GET', path: '/posts/{postId}', operationId: 'getPost' }))
   .input(
     z.object({
       postId: z.preprocess(
@@ -1893,7 +1971,14 @@ export const getPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      operationId: 'deletePost',
+      successStatus: 204,
+    }),
+  )
   .input(
     z.object({
       postId: z.preprocess(
@@ -2398,8 +2483,8 @@ export const getUsersMyProfile = os
       'src/handlers/posts.ts',
       `import { authMiddleware } from '../middleware'\n${read('src/handlers/posts.ts')
         .replace(
-          "export const getPosts = os\n  .meta(openapi({ method: 'GET', path: '/posts' }))",
-          "export const getPosts = os\n  .use(authMiddleware)\n  .meta(openapi({ method: 'GET', path: '/posts' }))",
+          "export const getPosts = os\n  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))",
+          "export const getPosts = os\n  .use(authMiddleware)\n  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))",
         )
         .replace(
           "  .handler(async ({ input }) => {\n    throw new ORPCError('NOT_IMPLEMENTED')\n  })\n\nexport const postPosts",
@@ -2417,7 +2502,7 @@ export const getUsersMyProfile = os
       '',
       'export const getPosts = os',
       '  .use(authMiddleware)',
-      "  .meta(openapi({ method: 'GET', path: '/posts' }))",
+      "  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts' }))",
       '  .input(',
       '    z.object({',
       '      limit: z',

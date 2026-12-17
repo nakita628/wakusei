@@ -104,6 +104,9 @@ function makeRoute(operation: OperationInfo, prefix: string | undefined, isDetai
   const parts = [
     `method:${JSON.stringify(operation.method.toUpperCase())}`,
     `path:${JSON.stringify(prefix === undefined ? operation.path : `${prefix}${operation.path}`)}`,
+    ...(operation.operationId !== undefined && operation.operationId !== ''
+      ? [`operationId:${JSON.stringify(operation.operationId)}`]
+      : []),
     ...(operation.tags !== undefined && operation.tags.length > 0
       ? [`tags:${JSON.stringify(operation.tags)}`]
       : []),

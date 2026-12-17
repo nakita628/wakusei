@@ -25,6 +25,8 @@ export type OperationInfo = {
   readonly path: string
   /** `getPostsPostId`: the procedure's export name, derived from method and path. */
   readonly name: string
+  /** The document's `operationId`, which the route keeps for a document generated back. */
+  readonly operationId: string | undefined
   readonly tags: readonly string[] | undefined
   readonly summary: string | undefined
   readonly description: string | undefined
@@ -158,6 +160,7 @@ function makeOperationInfos(
         method,
         path,
         name: makeName(method, path),
+        operationId: operation.operationId,
         tags: operation.tags,
         summary: operation.summary,
         description: operation.description,
