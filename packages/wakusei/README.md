@@ -132,12 +132,12 @@ export * from './orpc'
 
 ### Procedure Input
 
-Path and query parameters and the JSON request body make up the input of a procedure, in both modes:
+Path, query and header parameters and the request body make up the input of a procedure, in both modes:
 
 - A body alone is the input as it is.
 - Parameters alone are one object, a field per parameter.
 - Parameters next to an object body are one object too: the properties of the body join the parameters.
-- Query parameters of a method other than GET (oRPC's compact input reads the query of GET and HEAD only), and a query parameter or body property named like a path parameter (which takes its place there), keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`):
+- Header parameters, query parameters of a method other than GET (oRPC's compact input reads the query of GET and HEAD only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`):
 
 ```ts
 export const postPetsId = os
@@ -155,9 +155,11 @@ export const postPetsId = os
   })
 ```
 
-`params` and `query` are there when the operation has them, and `body` is required when the request body is. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
+`params`, `query` and `headers` are there when the operation has them, and `body` is required when the request body is. A header is named in lower case, as oRPC reads it; `Accept`, `Content-Type` and `Authorization` are no parameters, as OpenAPI ignores them. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
 
 The JSON request body, and the output, are the schemas of `application/json`, or of a media type that differs from it only in case or in parameters (`application/json; charset=utf-8`), as oRPC reads a body. A `+json` type such as `application/problem+json` is not read: oRPC takes such a body as a file, not as JSON.
+
+Without a JSON body, a `multipart/form-data` or `application/x-www-form-urlencoded` form is the body: its values are read from their text as query parameters are (`"3"` for an integer), and a `format: binary` string is a `File`. The client sends a body that holds a `File` as `multipart/form-data` and any other as JSON, both of which an oRPC server reads.
 
 A `$ref` is its component (`PetSchema`) when nothing beside it checks a value (`description`, `default` and `examples` don't). A keyword beside it that does, such as `required: [name]` in OpenAPI 3.1, is checked too.
 
