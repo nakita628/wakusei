@@ -21,7 +21,12 @@ export type PetSchema = v.InferOutput<typeof PetSchema>
 export const contract = {
   getPets: oc
     .meta(
-      openapi({ method: 'GET', path: '/pets', successDescription: 'The request has succeeded.' }),
+      openapi({
+        method: 'GET',
+        path: '/pets',
+        operationId: 'PetsApi_list',
+        successDescription: 'The request has succeeded.',
+      }),
     )
     .input(
       v.object({
@@ -50,6 +55,7 @@ export const contract = {
       openapi({
         method: 'POST',
         path: '/pets',
+        operationId: 'PetsApi_create',
         successStatus: 201,
         successDescription:
           'The request has succeeded and a new resource has been created as a result.',
@@ -62,6 +68,7 @@ export const contract = {
       openapi({
         method: 'GET',
         path: '/pets/{petId}',
+        operationId: 'PetsApi_read',
         successDescription: 'The request has succeeded.',
       }),
     )
