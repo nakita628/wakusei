@@ -10,12 +10,13 @@ import { writeComponents } from './components.js'
 import type { WakuseiConfig } from './layout.js'
 import { resolveLayout } from './layout.js'
 import { resolvePackageRoots } from './packages.js'
-import { writeContract, writeServer, writeSingleFile } from './procedures.js'
+import { writeContract, writeServer, writeSingleFile, writeTemplate } from './procedures.js'
 
 /**
  * Parses the spec and writes the oRPC code the config describes, formatting with its
- * `format` block: one module when `output` is a `.ts` file, otherwise the components
- * first, then the server handlers or the contract (whose modules import them). Which
+ * `format` block: one module when `output` is a `.ts` file (with the handler stubs of its
+ * contract under the working directory), otherwise the components first, then the server
+ * handlers or the contract (whose modules import them). Which
  * package each output is in decides how those imports are written. With `client`, the
  * client of the contract comes last, when there is a contract (an operation) to call. The
  * `FileSystem` everything writes through comes from the caller's environment.
@@ -25,10 +26,15 @@ export function orpc(config: WakuseiConfig) {
     const openapi = yield* parseOpenAPI(config.input)
     const hasOperations = makeOperations(openapi).length > 0
     if (config.output.endsWith('.ts')) {
-      const file = path.resolve(process.cwd(), config.output)
+      const base = process.cwd()
+      const file = path.resolve(base, config.output)
       yield* writeSingleFile(openapi, config, file)
+      if (config.mode === 'contract' && config.template !== undefined) {
+        const dir = path.resolve(base, config.template.output ?? 'src/handlers')
+        yield* writeTemplate(openapi, config, { dir, contract: file, base })
+      }
       if (config.client !== undefined && hasOperations) {
-        yield* writeClient(config.client, file, process.cwd(), config.pathAlias)
+        yield* writeClient(config.client, file, base, config.pathAlias)
       }
       return undefined
     }
