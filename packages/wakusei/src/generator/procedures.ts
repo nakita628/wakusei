@@ -1,5 +1,11 @@
 import type { Parameter, Schema } from 'oas-truth'
-import { isParamStyle, makeAdapter, makeSchemaVarName, schemaRefToName } from 'oas-truth'
+import {
+  isParamStyle,
+  makeAdapter,
+  makeSchemaReplacements,
+  makeSchemaVarName,
+  schemaRefToName,
+} from 'oas-truth'
 
 import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
@@ -26,11 +32,23 @@ function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
   return `.handler(${head}{throw new ORPCError('NOT_IMPLEMENTED')})`
 }
 
-/** The declared schema a `$ref` points at, or the inline schema as an expression. */
+/**
+ * The declared schema a `$ref` points at, or the inline schema as an expression. A reference
+ * anywhere in it names the identifier its component is declared under, as a component's own
+ * declaration does: `User2Schema` for `User` beside `user`, whose names collide.
+ */
 function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
   const declared =
     schema.$ref === undefined ? undefined : makeSchemaVarName(schema.$ref, context.identifiers)
-  return declared ?? makeAdapter(context.lib).toExpression(schema)
+  if (declared !== undefined) return declared
+  const adapter = makeAdapter(context.lib)
+  const options = {
+    identifiers: context.identifiers,
+    ...(context.schemas !== undefined && { schemas: context.schemas }),
+  }
+  return (
+    makeSchemaReplacements({ schema }, adapter, options).get(schema) ?? adapter.toExpression(schema)
+  )
 }
 
 /**
