@@ -1,6 +1,6 @@
 {
   "name": "wakusei",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "OpenAPI/TypeSpec to oRPC code generator",
   "keywords": [
     "codegen",
