@@ -215,7 +215,7 @@ describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
       'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int()),"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional(),name:TagSchema.exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
       'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
@@ -253,6 +253,11 @@ describe('makeServerProcedures', () => {
 
 function json(schema: unknown) {
   return { 'application/json': { schema } }
+}
+
+/** The operations of a document of `paths`. */
+function operationsOf(paths: unknown) {
+  return makeOperations({ openapi: '3.1.0', info: { title: 'Pets', version: '1' }, paths } as never)
 }
 
 /** The operations and the context of `POST /pets/{id}` in a document of the schemas `components`. */
@@ -334,12 +339,17 @@ describe('a body that has no properties, next to parameters', () => {
     )
   })
 
-  it('still joins the properties of an object body with the parameters', () => {
-    const { operations: ops, context: ctx } = make({
-      content: json({ $ref: '#/components/schemas/Pet' }),
-    })
+  it('still joins the properties of an object body with path parameters', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      { Pet: schemas.Pet },
+      {
+        parameters: [parameters[0]],
+        requestBody: { content: json({ $ref: '#/components/schemas/Pet' }) },
+        responses: {},
+      },
+    )
     expect(makeServerProcedures(ops, ctx)).toBe(
-      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),tag:z.string().exactOptional(),name:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
+      'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),name:z.string().exactOptional()})).handler(async({input})=>{throw new ORPCError(\'NOT_IMPLEMENTED\')})',
     )
   })
 })
@@ -622,18 +632,110 @@ describe('an object body whose properties are checked together, next to paramete
   })
 })
 
+describe('parameters the compact input would lose', () => {
+  const NAME_BODY = {
+    required: true,
+    content: json({ type: 'object', required: ['name'], properties: { name: { type: 'string' } } }),
+  }
+  const OK = { '200': { description: 'OK' } }
+
+  it('keeps the query of a POST apart from its body, in both modes', () => {
+    const ops = operationsOf({
+      '/jobs': {
+        post: {
+          parameters: [{ in: 'query', name: 'mode', required: true, schema: { type: 'string' } }],
+          requestBody: NAME_BODY,
+          responses: OK,
+        },
+      },
+    })
+    const chain =
+      'meta(openapi({method:"POST",path:"/jobs",inputStructure:"detailed"})).input(z.object({query:z.object({mode:z.string()}),body:z.object({name:z.string()})}))'
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const postJobs=os.${chain}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, context)).toBe(`export const contract={postJobs:oc.${chain}} as const`)
+  })
+
+  it('keeps a query parameter apart from the path parameter of its name', () => {
+    const ops = operationsOf({
+      '/pets/{id}': {
+        get: {
+          parameters: [
+            { in: 'path', name: 'id', required: true, schema: { type: 'string', pattern: '^P-' } },
+            { in: 'query', name: 'id', required: true, schema: { type: 'integer', minimum: 1 } },
+          ],
+          responses: OK,
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getPetsId:oc.meta(openapi({method:"GET",path:"/pets/{id}",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string().regex(/^P-/)}),query:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int().min(1))})}))} as const',
+    )
+  })
+
+  it('keeps the query of a DELETE apart, with no body part when it has no body', () => {
+    const ops = operationsOf({
+      '/pets/{id}': {
+        delete: {
+          parameters: [
+            { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
+            { in: 'query', name: 'force', schema: { type: 'string' } },
+          ],
+          responses: {},
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={deletePetsId:oc.meta(openapi({method:"DELETE",path:"/pets/{id}",successStatus:204,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),query:z.object({force:z.string().exactOptional()}).exactOptional()}))} as const',
+    )
+  })
+
+  it('keeps a body property apart from the path parameter of its name', () => {
+    const ops = operationsOf({
+      '/pets/{name}': {
+        put: {
+          parameters: [{ in: 'path', name: 'name', required: true, schema: { type: 'string' } }],
+          requestBody: NAME_BODY,
+          responses: OK,
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={putPetsName:oc.meta(openapi({method:"PUT",path:"/pets/{name}",inputStructure:"detailed"})).input(z.object({params:z.object({name:z.string()}),body:z.object({name:z.string()})}))} as const',
+    )
+  })
+
+  it('joins the path and the query of a GET whose names differ', () => {
+    const ops = operationsOf({
+      '/pets/{id}': {
+        get: {
+          parameters: [
+            { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
+            { in: 'query', name: 'full', schema: { type: 'string' } },
+          ],
+          responses: OK,
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getPetsId:oc.meta(openapi({method:"GET",path:"/pets/{id}"})).input(z.object({id:z.string(),full:z.string().exactOptional()}))} as const',
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(
       makeContract(operations.slice(1, 2), { ...context, lib: 'valibot', prefix: '/v1' }),
     ).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger()),"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.object({q:v.exactOptional(v.string())})),name:v.optional(TagSchema)})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(v.object({params:v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())}),query:v.object({"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.object({q:v.exactOptional(v.string())}))}),body:v.optional(v.object({id:v.string(),name:v.exactOptional(TagSchema)}))})).output(PetSchema)} as const',
     )
   })
 
   it('marks optional fields in the key for arktype', () => {
     expect(makeContract(operations.slice(1, 2), { ...context, lib: 'arktype' })).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing"})).input(type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") }),"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"}),"name?":TagSchema})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"body?":type({id:"string","name?":TagSchema})})).output(PetSchema)} as const',
     )
   })
 
