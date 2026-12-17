@@ -1,3 +1,4 @@
+import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { makeOperations } from '../helper/operations.js'
@@ -254,6 +255,24 @@ function json(schema: unknown) {
   return { 'application/json': { schema } }
 }
 
+/** The operations and the context of `POST /pets/{id}` in a document of the schemas `components`. */
+function makeColliding(components: { readonly [k: string]: unknown }, operation: unknown) {
+  const document = {
+    openapi: '3.1.0',
+    info: { title: 'Pets', version: '1' },
+    paths: { '/pets/{id}': { post: operation } },
+    components: { schemas: components },
+  }
+  return {
+    operations: makeOperations(document as never),
+    context: {
+      ...context,
+      schemas: components as never,
+      identifiers: makeSchemaIdentifiers(components),
+    },
+  }
+}
+
 describe('a body that has no properties, next to parameters', () => {
   const parameters = [
     { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
@@ -417,6 +436,54 @@ describe('the JSON media type of a body or a response', () => {
       )
     },
   )
+})
+
+describe('a reference inside an inline schema, to one of two names that collide', () => {
+  const USER_ID = { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } }
+  const USER_NAME = { type: 'object', required: ['name'], properties: { name: { type: 'string' } } }
+  const OWNER = {
+    type: 'object',
+    required: ['owner'],
+    properties: { owner: { $ref: '#/components/schemas/User' } },
+  }
+  const ROUTE = 'meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204}))'
+  const ID = { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
+
+  it.each([
+    ['user first', { user: USER_ID, User: USER_NAME }, 'User2Schema'],
+    ['User first', { User: USER_NAME, user: USER_ID }, 'UserSchema'],
+  ])('names the component it refers to, %s, in both modes', (_, components, identifier) => {
+    const { operations: ops, context: ctx } = makeColliding(components, {
+      parameters: [ID],
+      requestBody: {
+        required: true,
+        content: json({
+          type: 'object',
+          properties: { owners: { type: 'array', items: { $ref: '#/components/schemas/User' } } },
+        }),
+      },
+      responses: { '204': { description: 'No Content' } },
+    })
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=os.${ROUTE}.input(z.object({id:z.string(),owners:z.array(${identifier}).exactOptional()})).handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.${ROUTE}.input(z.object({id:z.string(),owners:z.array(${identifier}).exactOptional()}))} as const`,
+    )
+  })
+
+  it.each([
+    ['user first', { user: USER_ID, User: USER_NAME }, 'User2Schema'],
+    ['User first', { User: USER_NAME, user: USER_ID }, 'UserSchema'],
+  ])('names it in a body alone and in the output, %s', (_, components, identifier) => {
+    const { operations: ops, context: ctx } = makeColliding(components, {
+      requestBody: { required: true, content: json(OWNER) },
+      responses: { '200': { description: 'OK', content: json(OWNER) } },
+    })
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}"})).input(z.object({owner:${identifier}})).output(z.object({owner:${identifier}}))} as const`,
+    )
+  })
 })
 
 describe('makeContract', () => {
