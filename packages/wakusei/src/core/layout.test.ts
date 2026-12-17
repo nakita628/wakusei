@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import type { WakuseiConfig } from './layout.js'
 import {
   isSchemasInContract,
+  makeLocalSpecifier,
   makeLocalSpecifiers,
   makeRelativeSpecifier,
   makeSchemasSpecifier,
@@ -42,6 +43,7 @@ describe('resolveLayout', () => {
     expect(resolveLayout(base)).toStrictEqual({
       base: path.resolve('gen'),
       pathAlias: undefined,
+      importExtension: undefined,
       schemas: { file: out('src/components/index.ts'), split: false, package: undefined },
       aggregate: true,
       components: [],
@@ -192,11 +194,15 @@ describe('makeSchemasSpecifier', () => {
 })
 
 describe('makeSchemasSpecifiers', () => {
-  it('is the alias and the relative path a file written before pathAlias holds', () => {
+  it('is the alias, then the relative path a file written before pathAlias holds, with each import extension', () => {
     const layout = resolveLayout({ ...base, pathAlias: '@/' })
     expect([...makeSchemasSpecifiers(layout, out('src/handlers'))]).toStrictEqual([
       '@/components',
       '../components',
+      '@/components/index.js',
+      '../components/index.js',
+      '@/components/index.ts',
+      '../components/index.ts',
     ])
   })
 
@@ -220,22 +226,63 @@ describe('makeSchemasSpecifiers', () => {
   })
 })
 
+describe('makeLocalSpecifier', () => {
+  it.each([
+    [{ pathAlias: '@/' }, '/a/src/handlers', '/a/src/contract.ts', '@/contract'],
+    [{ importExtension: '.js' }, '/a/src/handlers', '/a/src/contract.ts', '../contract.js'],
+    [
+      { pathAlias: '@/', importExtension: '.js' },
+      '/a/src/handlers',
+      '/a/src/components/index.ts',
+      '@/components/index.js',
+    ],
+    [{ importExtension: '.ts' }, '/a/src/handlers', '/a/src/index.ts', '../index.ts'],
+  ] as const)('is %j from %s to %s: %s', (spelling, fromDir, file, expected) => {
+    expect(makeLocalSpecifier('/a', spelling, fromDir, file)).toBe(expected)
+  })
+})
+
 describe('makeLocalSpecifiers', () => {
   it.each([
-    ['@/', '/a/src/handlers', '/a/src/contract.ts', ['@/contract', '../contract']],
-    [undefined, '/a/src/handlers', '/a/src/contract.ts', ['../contract']],
-    ['@/', '/a/src/handlers', '/a/contract.ts', ['../../contract']],
-  ])('is %j from %s to %s: %j', (pathAlias, fromDir, file, expected) => {
-    expect([...makeLocalSpecifiers('/a', pathAlias, fromDir, file)]).toStrictEqual(expected)
+    [
+      { pathAlias: '@/' },
+      '/a/src/handlers',
+      '/a/src/contract.ts',
+      [
+        '@/contract',
+        '../contract',
+        '@/contract.js',
+        '../contract.js',
+        '@/contract.ts',
+        '../contract.ts',
+      ],
+    ],
+    [
+      { importExtension: '.js' },
+      '/a/src/handlers',
+      '/a/src/contract.ts',
+      ['../contract.js', '../contract', '../contract.ts'],
+    ],
+    [
+      { pathAlias: '@/' },
+      '/a/src/handlers',
+      '/a/contract.ts',
+      ['../../contract', '../../contract.js', '../../contract.ts'],
+    ],
+  ] as const)('is %j from %s to %s: %j', (spelling, fromDir, file, expected) => {
+    expect([...makeLocalSpecifiers('/a', spelling, fromDir, file)]).toStrictEqual(expected)
   })
 })
 
 describe('makeRelativeSpecifier', () => {
   it.each([
-    ['/a/src/handlers', '/a/src/contract.ts', '../contract'],
-    ['/a/src', '/a/src/components/index.ts', './components'],
-    ['/a/src', '/a/src/index.ts', '.'],
-  ])('from %s to %s is %s', (from, to, expected) => {
-    expect(makeRelativeSpecifier(from, to)).toBe(expected)
+    ['/a/src/handlers', '/a/src/contract.ts', undefined, '../contract'],
+    ['/a/src', '/a/src/components/index.ts', undefined, './components'],
+    ['/a/src', '/a/src/index.ts', undefined, '.'],
+    ['/a/src/handlers', '/a/src/contract.ts', '.js', '../contract.js'],
+    ['/a/src', '/a/src/components/index.ts', '.js', './components/index.js'],
+    ['/a/src', '/a/src/index.ts', '.ts', './index.ts'],
+  ] as const)('from %s to %s with %j is %s', (from, to, extension, expected) => {
+    expect(makeRelativeSpecifier(from, to, extension)).toBe(expected)
   })
 })

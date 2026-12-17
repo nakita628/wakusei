@@ -49,7 +49,7 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
         yield* writeTemplate(openapi, config, { dir, contract: file, base })
       }
       if (config.client !== undefined && hasOperations) {
-        yield* writeClient(config.client, file, base, config.pathAlias)
+        yield* writeClient(config.client, file, base, config)
       }
       return undefined
     }
@@ -58,7 +58,7 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
     if (config.mode === 'server') return yield* writeServer(openapi, config, layout)
     yield* writeContract(openapi, config, layout)
     if (config.client !== undefined && layout.contract !== undefined && hasOperations) {
-      return yield* writeClient(config.client, layout.contract, layout.base, layout.pathAlias)
+      return yield* writeClient(config.client, layout.contract, layout.base, layout)
     }
     return undefined
   })
