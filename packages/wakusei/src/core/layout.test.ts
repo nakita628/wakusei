@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vite-plus/test'
 import type { WakuseiConfig } from './layout.js'
 import {
   isSchemasInContract,
+  makeLocalSpecifiers,
   makeRelativeSpecifier,
   makeSchemasSpecifier,
+  makeSchemasSpecifiers,
   resolveLayout,
 } from './layout.js'
 
@@ -186,6 +188,45 @@ describe('makeSchemasSpecifier', () => {
       makeSchemasSpecifier(layout, out('src/handlers')),
       makeSchemasSpecifier(layout, out('src')),
     ]).toStrictEqual(['@packages/schemas', '@/schemas'])
+  })
+})
+
+describe('makeSchemasSpecifiers', () => {
+  it('is the alias and the relative path a file written before pathAlias holds', () => {
+    const layout = resolveLayout({ ...base, pathAlias: '@/' })
+    expect([...makeSchemasSpecifiers(layout, out('src/handlers'))]).toStrictEqual([
+      '@/components',
+      '../components',
+    ])
+  })
+
+  it('is the package name alone from another package', () => {
+    const layout = {
+      ...resolveLayout({
+        ...base,
+        components: {
+          schemas: { output: 'src/schemas.ts', package: '@packages/schemas' },
+          responses: { output: 'src/responses.ts' },
+        },
+      }),
+      packageRoots: new Map([
+        [out('src'), out('.')],
+        [out('src/handlers'), path.resolve('app')],
+      ]),
+    }
+    expect([...makeSchemasSpecifiers(layout, out('src/handlers'))]).toStrictEqual([
+      '@packages/schemas',
+    ])
+  })
+})
+
+describe('makeLocalSpecifiers', () => {
+  it.each([
+    ['@/', '/a/src/handlers', '/a/src/contract.ts', ['@/contract', '../contract']],
+    [undefined, '/a/src/handlers', '/a/src/contract.ts', ['../contract']],
+    ['@/', '/a/src/handlers', '/a/contract.ts', ['../../contract']],
+  ])('is %j from %s to %s: %j', (pathAlias, fromDir, file, expected) => {
+    expect([...makeLocalSpecifiers('/a', pathAlias, fromDir, file)]).toStrictEqual(expected)
   })
 })
 

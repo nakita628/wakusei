@@ -22,8 +22,10 @@ import { carryMovedProcedures, HandlerMergeError, resolveHandlerFiles } from './
 import type { Layout, WakuseiConfig } from './layout.js'
 import {
   isSchemasInContract,
-  makeRelativeSpecifier,
+  makeLocalSpecifier,
+  makeLocalSpecifiers,
   makeSchemasSpecifier,
+  makeSchemasSpecifiers,
   schemasExportTypes,
 } from './layout.js'
 
@@ -125,7 +127,7 @@ export function writeServer(openapi: OpenAPI, config: WakuseiConfig, layout: Lay
     dir,
     makeOperationGroups(makeOperations(openapi)),
     (operations) => withImports(makeServerProcedures(operations, context), imports),
-    new Set([from]),
+    makeSchemasSpecifiers(layout, dir),
   )
 }
 
@@ -157,13 +159,13 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
     }
     const dir = layout.handlersDir
     if (dir === undefined) return
-    const contractImport = makeRelativeSpecifier(dir, file)
+    const contractImport = makeLocalSpecifier(layout.base, layout.pathAlias, dir, file)
     const imports = [...libraryImports, { name: 'contract', from: contractImport }]
     yield* writeHandlerFiles(
       dir,
       makeOperationGroups(operations),
       (group) => withImports(makeContractImplementations(group, context), imports),
-      new Set([contractImport]),
+      makeLocalSpecifiers(layout.base, layout.pathAlias, dir, file),
     )
   })
 }
