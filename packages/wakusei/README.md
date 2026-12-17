@@ -302,7 +302,7 @@ export default defineConfig({
 
 Re-running after updating your OpenAPI spec is safe — your hand-written code is preserved:
 
-- `.use()` middleware chains — kept in their original positions
+- `.use()` middleware chains — kept in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
 - Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved
 - User-added imports — only generator-managed imports are updated

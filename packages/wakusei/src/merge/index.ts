@@ -6,7 +6,7 @@ import type {
   Program,
 } from 'oxc-parser'
 
-import { descendantsWhere, parseSource, textOf, walk } from '../helper/syntax.js'
+import { descendantsWhere, parseSource, textOf } from '../helper/syntax.js'
 
 /**
  * The chain calls the generator writes; a `.use()` is re-inserted before the one it preceded.
@@ -23,6 +23,12 @@ const GENERATED_METHODS: ReadonlySet<string> = new Set([
 /** The call that declares the route, in a generated chain or in a file written for oRPC 1. */
 const ROUTE_METHODS: ReadonlySet<string> = new Set(['route', 'meta'])
 
+/**
+ * The generated calls in the order the generator writes them, the route standing for
+ * `.meta()` and `.route()` alike: a `.use()` whose call is gone goes before the next one there is.
+ */
+const GENERATED_ORDER = ['meta', 'input', 'output', 'handler'] as const
+
 /** Packages whose imports the generator always owns. */
 const GENERATED_PACKAGES = ['@orpc/server', '@orpc/contract', 'zod', 'valibot', 'arktype']
 
@@ -36,7 +42,7 @@ type Source = {
   readonly errors: readonly string[]
 }
 
-/** `export const name = …`, with the chain calls under it in walk order. */
+/** `export const name = …`, with the calls of its chain from the root out. */
 type Procedure = {
   readonly name: string
   readonly statement: ExportNamedDeclaration
@@ -44,13 +50,14 @@ type Procedure = {
 }
 
 /**
- * A call under a procedure. `method` is the name of a `.method(...)` call; `next` is the
- * generated call a `.use(...)` precedes — `a.use(x).route(...)` → `route`.
+ * A call of a procedure's chain. `method` is the name of a `.method(...)` call; `next` is the
+ * first generated call after it — `a.use(x).route(...)` → `route` —, `undefined` for one after
+ * the last.
  */
 type ChainCall = {
   readonly call: CallExpression
   readonly method: string | undefined
-  readonly next: string
+  readonly next: string | undefined
 }
 
 /** What `.handler(...)` is called with, when it is more than the stub the generator writes. */
@@ -88,36 +95,37 @@ function methodOf(node: Node | undefined) {
     : undefined
 }
 
-function memberName(node: Node | undefined) {
-  return node?.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier'
-    ? node.property.name
-    : undefined
-}
-
 /**
- * The generated call a `.use(...)` precedes: the call made on its result, or, for one
- * `.use()` after another, the call made on that one's.
+ * The calls on the spine of a chain, from its root out: `os.meta(…).use(…).handler(…)` is
+ * `meta`, `use`, `handler`. The spine goes down through each callee and the object of each
+ * member, so a call inside an argument (`x.use()` in a handler body) is none of the chain's.
  */
-function nextGeneratedMethod(ancestors: readonly Node[]) {
-  const parent = memberName(ancestors.at(-1))
-  if (ancestors.at(-2)?.type !== 'CallExpression' || parent === undefined) return 'route'
-  if (GENERATED_METHODS.has(parent)) return parent
-  const outer = memberName(ancestors.at(-3))
-  return outer !== undefined && GENERATED_METHODS.has(outer) ? outer : 'route'
+function spineCalls(node: Node | null | undefined): readonly CallExpression[] {
+  if (node === null || node === undefined) return []
+  if (node.type === 'CallExpression') return [...spineCalls(node.callee), node]
+  if (node.type === 'MemberExpression') return spineCalls(node.object)
+  // `chain as X`, `chain satisfies X` and `chain!` hold the chain itself.
+  if (
+    node.type === 'TSAsExpression' ||
+    node.type === 'TSSatisfiesExpression' ||
+    node.type === 'TSNonNullExpression'
+  ) {
+    return spineCalls(node.expression)
+  }
+  return []
 }
 
-function chainCalls(node: Node): readonly ChainCall[] {
-  const calls: ChainCall[] = []
-  walk(node, (candidate, ancestors) => {
-    if (candidate.type !== 'CallExpression') return
-    const method = methodOf(candidate)
-    calls.push({
-      call: candidate,
-      method,
-      next: method === 'use' ? nextGeneratedMethod(ancestors) : 'route',
-    })
-  })
-  return calls
+/** The calls of a chain from its root out, each with the first generated call after it. */
+function chainCalls(node: Node | null | undefined): readonly ChainCall[] {
+  const calls = spineCalls(node)
+  return calls.map((call, index) => ({
+    call,
+    method: methodOf(call),
+    next: calls
+      .slice(index + 1)
+      .map(methodOf)
+      .find((method) => method !== undefined && GENERATED_METHODS.has(method)),
+  }))
 }
 
 /** The procedure a top-level statement declares, when it is `export const name = …`. */
@@ -130,7 +138,7 @@ function procedureOf(statement: Program['body'][number]): Procedure | undefined 
   }
   const declarator = statement.declaration.declarations[0]
   if (declarator?.id.type !== 'Identifier') return undefined
-  return { name: declarator.id.name, statement, calls: chainCalls(declarator) }
+  return { name: declarator.id.name, statement, calls: chainCalls(declarator.init) }
 }
 
 function procedures(source: Source): readonly Procedure[] {
@@ -256,11 +264,15 @@ function handlerOf(code: string, call: CallExpression | undefined): Handler | un
 function extractCustomization(source: Source, procedure: Procedure): Customization {
   const { code } = source
   const handlerCall = findCall(procedure, 'handler')
-  const useNodes = procedure.calls
+  // What follows `.handler()`, a `.use()` among it, is kept as the text after it.
+  const handlerIndex = procedure.calls.findIndex((entry) => entry.method === 'handler')
+  const beforeHandler =
+    handlerIndex === -1 ? procedure.calls : procedure.calls.slice(0, handlerIndex)
+  const useNodes = beforeHandler
     .filter((entry) => entry.method === 'use')
     .map((entry) => ({
       text: `.use(${entry.call.arguments.map((arg) => textOf(code, arg)).join(', ')})`,
-      beforeMethod: entry.next,
+      beforeMethod: entry.next ?? 'handler',
     }))
   const postHandler =
     handlerCall === undefined ? '' : code.slice(handlerCall.end, procedure.statement.end).trimEnd()
@@ -291,24 +303,41 @@ function handlerReplacement(source: Source, procedure: Procedure, custom: Custom
     : [{ start: stubBody.start, end: stubBody.end, insert: custom.handler.body }]
 }
 
-/** Re-applies the user's `.use()` calls, handler and post-handler calls to a generated statement. */
-function mergeChain(source: Source, procedure: Procedure, custom: Customization) {
-  const { start } = procedure.statement
-  const useInsertions = custom.useNodes.flatMap((useNode) => {
-    // A `.use()` that stood before `.route()` in a file written for oRPC 1 keeps its place
-    // before `.meta()`.
-    const before =
-      findCall(procedure, useNode.beforeMethod) ??
-      (ROUTE_METHODS.has(useNode.beforeMethod)
+/**
+ * The generated call of `procedure` a `.use()` that stood before `method` goes before: that
+ * call, or the next one the generator writes after it when the document no longer gives the
+ * procedure one (an `.output()` whose response lost its schema). A `.use()` that stood before
+ * `.route()` in a file written for oRPC 1 goes before `.meta()`.
+ */
+function anchorCall(procedure: Procedure, method: string) {
+  const from = GENERATED_ORDER.findIndex((each) =>
+    each === 'meta' ? ROUTE_METHODS.has(method) : each === method,
+  )
+  return GENERATED_ORDER.slice(Math.max(from, 0))
+    .map((each) =>
+      each === 'meta'
         ? procedure.calls.find(
             (entry) => entry.method !== undefined && ROUTE_METHODS.has(entry.method),
           )?.call
-        : undefined)
-    const callee = before?.callee
+        : findCall(procedure, each),
+    )
+    .find((call) => call !== undefined)
+}
+
+/** Re-applies the user's `.use()` calls, handler and post-handler calls to a generated statement. */
+function mergeChain(source: Source, procedure: Procedure, custom: Customization) {
+  const { start } = procedure.statement
+  const positions = custom.useNodes.flatMap((useNode) => {
+    const callee = anchorCall(procedure, useNode.beforeMethod)?.callee
     if (callee?.type !== 'MemberExpression' || callee.computed) return []
-    const pos = callee.property.start - 1
-    return [{ start: pos, end: pos, insert: useNode.text }]
+    return [{ pos: callee.property.start - 1, text: useNode.text }]
   })
+  // The `.use()` calls that go before one call keep the order they were written in.
+  const useInsertions = [...Map.groupBy(positions, (entry) => entry.pos)].map(([pos, entries]) => ({
+    start: pos,
+    end: pos,
+    insert: entries.map((entry) => entry.text).join(''),
+  }))
   // Positions in the file, applied last first to the text of the statement.
   const replacements = [
     ...useInsertions,

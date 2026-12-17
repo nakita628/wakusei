@@ -318,6 +318,66 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
     expect(second).toBe(first)
   })
 
+  it('keeps a .use() whose following call is gone, before the next generated call there is', () => {
+    const userEdited = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(trace).output(z.string()).handler(async()=>{return 'ok'})
+`
+    // The response lost its schema, so the procedure has no `.output()` any more.
+    const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
+`
+    const first = mergeProcedureFile(userEdited, generated)
+    expect(first).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(trace).handler(async()=>{return 'ok'})\n`,
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it('keeps a .use() before an input that is gone, before the output, or else the handler', () => {
+    const userEdited = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(auth).input(z.object({q:z.string()})).output(z.string()).handler(async({input})=>{return input.q})
+`
+    const withOutput = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{})
+`
+    expect(mergeProcedureFile(userEdited, withOutput)).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(auth).output(z.string()).handler(async()=>{return input.q})\n`,
+    )
+    const withoutOutput = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
+`
+    expect(mergeProcedureFile(userEdited, withoutOutput)).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(auth).handler(async()=>{return input.q})\n`,
+    )
+  })
+
+  it('keeps each .use() once and in its order when the calls they stood before are all gone', () => {
+    const userEdited = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(a).input(z.object({q:z.string()})).use(b).use(c).output(z.string()).use(d).handler(async()=>{return 'ok'})
+`
+    const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
+`
+    const first = mergeProcedureFile(userEdited, generated)
+    expect(first).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(a).use(b).use(c).use(d).handler(async()=>{return 'ok'})\n`,
+    )
+    expect(mergeProcedureFile(first, generated)).toBe(first)
+  })
+
+  it('keeps three .use() calls in a row before the call they stood before', () => {
+    const userEdited = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({})).use(a).use(b).use(c).output(z.string()).handler(async()=>{return 'ok'})
+`
+    const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({q:z.string()})).output(z.string()).handler(async({input})=>{})
+`
+    expect(mergeProcedureFile(userEdited, generated)).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({q:z.string()})).use(a).use(b).use(c).output(z.string()).handler(async({input})=>{return 'ok'})\n`,
+    )
+  })
+
+  it('takes a .use() inside the handler body for none of the chain, and one after .handler() once', () => {
+    const userEdited = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{return app.use(cache)}).use(after)
+`
+    const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{})
+`
+    expect(mergeProcedureFile(userEdited, generated)).toBe(
+      `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{return app.use(cache)}).use(after)\n`,
+    )
+  })
+
   it('should add new procedures from updated spec while preserving existing customizations', () => {
     const userEdited = `import {os} from '@orpc/server'
 import * as z from 'zod/v4'
