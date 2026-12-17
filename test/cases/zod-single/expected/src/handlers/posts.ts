@@ -1,37 +1,58 @@
-import { implement, ORPCError } from '@orpc/server'
+import { implement } from '@orpc/server'
 import { contract } from '../../api'
 
 const os = implement(contract)
 
 export const getPosts = os.getPosts.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return [{ id: input.limit ?? 1, title: 'post', status: input.status ?? 'draft' }]
 })
+
 export const postPosts = os.postPosts.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return { id: 1, title: input.title, status: 'draft' }
 })
+
 export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return {
+    id: input.postId,
+    title: 'post',
+    status: 'published',
+    replies: [{ id: input.postId + 1, title: 'reply', status: 'draft' }],
+    author: { name: 'author', posts: [] },
+  }
 })
-export const headPostsPostId = os.headPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+
+export const headPostsPostId = os.headPostsPostId.handler(async ({ input }) => {})
+
 export const putPostsPostId = os.putPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return { id: input.postId, title: input.title ?? 'untitled', status: 'draft' }
 })
+
 export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return undefined
 })
+
 export const patchPostsPostId = os.patchPostsPostId.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return {
+    id: input.params.postId,
+    title: input.body.title ?? 'untitled',
+    status: input.body.status ?? 'draft',
+  }
 })
-export const putPostsPostIdRatings = os.putPostsPostIdRatings.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+
+export const putPostsPostIdRatings = os.putPostsPostIdRatings.handler(async ({ input }) =>
+  input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+)
+
 export const postPostsPostIdLikes = os.postPostsPostIdLikes.handler(async ({ input }) => {
-  throw new ORPCError('NOT_IMPLEMENTED')
+  return { status: 201, headers: { location: `/posts/${input.postId}/likes` }, body: { count: 1 } }
 })
+
 export const postPostsPostIdAttachments = os.postPostsPostIdAttachments.handler(
   async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
+    return {
+      name: input.file.name,
+      size: input.file.size,
+      ...(input.caption === undefined ? {} : { caption: input.caption }),
+    }
   },
 )

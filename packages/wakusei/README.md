@@ -106,7 +106,7 @@ export type MessageSchema = z.infer<typeof MessageSchema>
 ```ts
 // src/handlers/orpc.ts
 import { openapi } from '@orpc/openapi'
-import { os, ORPCError } from '@orpc/server'
+import { os } from '@orpc/server'
 
 import { MessageSchema } from '../components'
 
@@ -120,9 +120,7 @@ export const getOrpc = os
     }),
   )
   .output(MessageSchema)
-  .handler(async () => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async () => {})
 ```
 
 ```ts
@@ -156,13 +154,9 @@ export const os = implement(contract)
 
 ```ts
 // src/handlers/orpc.ts
-import { ORPCError } from '@orpc/server'
-
 import { os } from '..'
 
-export const getOrpc = os.getOrpc.handler(async () => {
-  throw new ORPCError('NOT_IMPLEMENTED')
-})
+export const getOrpc = os.getOrpc.handler(async () => {})
 ```
 
 ```ts
@@ -233,9 +227,7 @@ export const postPetsId = os
     }),
   )
   .input(z.object({ params: z.object({ id: z.string() }), body: z.array(z.int()) }))
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 ```
 
 `params`, `query` and `headers` are there when the operation has them, and `body` is required when the request body is. A header is named in lower case, as oRPC reads it; `Accept`, `Content-Type` and `Authorization` are no parameters, as OpenAPI ignores them. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
@@ -264,9 +256,7 @@ export const putPlanetsId = os
       }),
     ]),
   )
-  .handler(async ({ input }) => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async ({ input }) => {})
 ```
 
 The handler returns one of them (`{ status: 201, headers: { location }, body }`), and the client receives the status, the headers and the body. A header is named in lower case and read from its text, as a header parameter is; `Content-Type` is no header there, as OpenAPI ignores it. A response without content has no `body`. Each status carries the description of its response, which a document generated back from the router with oRPC's `OpenAPIGenerator` keeps.
@@ -440,7 +430,7 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins. A template's `const os = implement(contract)`, as the generator wrote it, is left out once no procedure starts from `os`, and once the handler files import `os` from `src/index.ts` ([Template](#template))
 - Imports — an import of a module the generator does not write is kept as it is. Of an import of one it does (`@orpc/*`, `zod`, `valibot`, `arktype`, the schemas, the contract, the `src/index.ts` a template's `os` is imported from), the generated specifiers are written again, and the ones you added (`ORPCError` beside `os`) are kept while your code still reads them; a side-effect import (`import '@orpc/server/extensions/callable'`) is kept as it is
 
-New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none, and throws `ORPCError('NOT_IMPLEMENTED')`: it type-checks whatever the output, and a request to it answers 501 until you write the handler. A stub written by an earlier version (an empty block) is a stub too, and is written again as one that throws. A handler that takes what a stub takes (`async () =>` or `async ({ input }) =>`) has that argument written again on every run, so it follows the document; any other argument, such as `async ({ input, context }) =>`, is yours and is kept as you wrote it. Deleted routes are removed, and a handler file no route maps to any more is deleted.
+New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none, and its body is empty, for you to write. Until you do, the stub of an operation that has an output does not type-check, as its handler returns nothing, and a request to it answers 500, as the output it returns does not validate; the stub of one without an output answers its success status. A stub written by an earlier version (one that throws `ORPCError('NOT_IMPLEMENTED')`) is a stub too, and is written again as an empty one. A handler that takes what a stub takes (`async () =>` or `async ({ input }) =>`) has that argument written again on every run, so it follows the document; any other argument, such as `async ({ input, context }) =>`, is yours and is kept as you wrote it. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 
 Each handler file is named after the first segment of its paths in kebab-case: `/realTimeEvents` and `/realTimeEvents/{id}` go to `real-time-events.ts`, `/user_profiles` to `user-profiles.ts`, a path that starts with a parameter to `root.ts`, and `/index` to `index-resource.ts`, since `index.ts` is the barrel. Only the filename changes; the procedures keep their names (`getRealTimeEvents`). A procedure is named after its method and the words of its path (`getPostsPostId`). Paths that differ only in what is not a word spell the same name, so every such operation after the shortest path gets a number: `/groups/{id}/epics` is `getGroupsIdEpics` and `/groups/{id}/-/epics` is `getGroupsIdEpics2`. A handler stays with its route, not with its name: an existing procedure is first the one that declares the same method and path, so when the document loses `/groups/{id}/epics` and `/groups/{id}/-/epics` takes the name `getGroupsIdEpics`, it keeps the handler written for it. The handlers of a contract declare no route and are found by name. An existing file is the file of a resource when its name is the expected one in another case, when it reads as the same resource (`realTimeEvents.ts` or `real_time_events.ts` for `real-time-events.ts`, `Index.ts` for `index-resource.ts`), or else when it differs only in case and in characters that are no letter or digit: it is merged into, keeps its name and is not deleted, so files are never renamed. When several existing files hold the procedures of one resource (`userProfiles.ts` and `user_profiles.ts`, written before kebab-case), one is merged into, and what the others implement of those procedures is carried into it: the handler, the `.use()` middleware, the calls after `.handler()` and the imports they use. A name a carried handler reads keeps what it reads: when the file it goes to imports that name from somewhere else, it comes under a name of its own (`import { read as read2 } from '../summary'`) and the handler reads that. When that cannot be done (the handler declares the name itself, or it reads a helper of its file that the other file has another of), the run stops before it writes a file and names the handler. A file carried whole is deleted. One that still holds something else (a helper, an implementation the first file has its own of, or code that does not parse) is left as it is, unexported, for you to move by hand.
 

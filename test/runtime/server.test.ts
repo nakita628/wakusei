@@ -48,8 +48,17 @@ async function makeRequest(name: string) {
   }
 }
 
-// zod-alias imports through `@/`, which only its tsconfig maps; it is covered by typecheck.
-describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template'])('%s', (name) => {
+// zod-nodenext imports with `.js`, as Node resolves it, and the handlers of zod-single import
+// the contract from its one file. zod-alias and zod-package import through `@/`, which only
+// their tsconfig maps; they are covered by typecheck.
+describe.each([
+  'zod-server',
+  'valibot-server',
+  'arktype-server',
+  'zod-template',
+  'zod-nodenext',
+  'zod-single',
+])('%s', (name) => {
   it('coerces query parameters from the wire and validates them', async () => {
     const request = await makeRequest(name)
     expect(await request('GET', '/posts?limit=10&status=published')).toStrictEqual({
@@ -138,12 +147,10 @@ describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template']
     ).toStrictEqual({ status: 200, body: undefined })
   })
 
-  it('routes HEAD on its own, leaves OPTIONS out, and answers a stub with 501', async () => {
+  it('routes HEAD on its own, and leaves OPTIONS out', async () => {
     const request = await makeRequest(name)
-    expect(await request('HEAD', '/posts/5')).toStrictEqual({
-      status: 501,
-      body: { code: 'NOT_IMPLEMENTED' },
-    })
+    // The generated stub, whose body is empty: it has no output to return.
+    expect(await request('HEAD', '/posts/5')).toStrictEqual({ status: 200, body: undefined })
     expect(await request('HEAD', '/posts/0')).toStrictEqual({
       status: 400,
       body: { code: 'BAD_REQUEST' },
@@ -202,14 +209,14 @@ describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template']
       status: 400,
       body: { code: 'BAD_REQUEST' },
     })
-    // The values of a URL-encoded form are read from their text; the handler is still a stub.
+    // The values of a URL-encoded form are read from their text.
     expect(
       await request(
         'POST',
         '/subscriptions',
         new URLSearchParams({ email: 'a@b.c', weekly: 'true' }),
       ),
-    ).toStrictEqual({ status: 501, body: { code: 'NOT_IMPLEMENTED' } })
+    ).toStrictEqual({ status: 201, body: { email: 'a@b.c', weekly: true } })
     expect(
       await request(
         'POST',
@@ -224,26 +231,6 @@ describe.each(['zod-server', 'valibot-server', 'arktype-server', 'zod-template']
     expect(await request('GET', '/users/missing')).toStrictEqual({
       status: 404,
       body: { code: 'NOT_FOUND' },
-    })
-  })
-})
-
-// No overlay: every procedure is the generated stub. zod-nodenext imports with `.js`, as Node
-// resolves it; the stubs of zod-single import the contract from its one file.
-describe.each(['zod-nodenext', 'zod-single'])('%s', (name) => {
-  it('answers 501 from every stub, once the input is valid', async () => {
-    const request = await makeRequest(name)
-    expect(await request('GET', '/posts?limit=10')).toStrictEqual({
-      status: 501,
-      body: { code: 'NOT_IMPLEMENTED' },
-    })
-    expect(await request('POST', '/posts', { title: 'hi' })).toStrictEqual({
-      status: 501,
-      body: { code: 'NOT_IMPLEMENTED' },
-    })
-    expect(await request('GET', '/posts?limit=0')).toStrictEqual({
-      status: 400,
-      body: { code: 'BAD_REQUEST' },
     })
   })
 })

@@ -1,5 +1,5 @@
 export * from './me.js'
-export * from './post-published.js'
+export * from './postPublished.js'
 export * from './posts.js'
 export * from './subscriptions.js'
 export * from './tree.js'

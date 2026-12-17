@@ -1,5 +1,5 @@
-import { ORPCError } from '@orpc/server'
 import { os } from '..'
+import { ORPCError } from '@orpc/server'
 
 function findUser(id: string) {
   if (id === 'missing') throw new ORPCError('NOT_FOUND')

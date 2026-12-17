@@ -3,7 +3,8 @@
 // regenerated procedures, which is part of what the cases that copy this overlay check. On
 // its own this file is not valid (`os` is the generated chain's), so it is left out of lint
 // and typecheck; the merged result is checked instead. A procedure with no body here, such as
-// `headPostsPostId`, stays the generated stub, which answers 501.
+// `headPostsPostId`, stays the generated stub, whose body is empty: it has no output, so it
+// type-checks and answers its success status.
 
 export const getPosts = os.handler(async ({ input }) => {
   return [{ id: input.limit ?? 1, title: 'post', status: input.status ?? 'draft' }]

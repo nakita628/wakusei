@@ -83,17 +83,14 @@ describe('wakusei', { timeout: 30_000 }, () => {
       stdout: '🪐 wakusei: openapi.yaml → . (server, valibot) ✅',
       stderr: '',
     })
-    expect(fs.readFileSync('src/handlers/ping.ts', 'utf8'))
-      .toBe(`import { os, ORPCError } from '@orpc/server'
+    expect(fs.readFileSync('src/handlers/ping.ts', 'utf8')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 
 export const getPing = os
   .meta(openapi({ method: 'GET', path: '/ping', successDescription: 'pong' }))
   .output(v.string())
-  .handler(async () => {
-    throw new ORPCError('NOT_IMPLEMENTED')
-  })
+  .handler(async () => {})
 `)
   })
 
