@@ -137,7 +137,7 @@ Path and query parameters and the JSON request body make up the input of a proce
 - A body alone is the input as it is.
 - Parameters alone are one object, a field per parameter.
 - Parameters next to an object body are one object too: the properties of the body join the parameters.
-- Parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`:
+- Parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`), keep the request in its parts, with oRPC's `inputStructure: 'detailed'`:
 
 ```ts
 export const postPetsId = os
@@ -155,7 +155,7 @@ export const postPetsId = os
   })
 ```
 
-`params` and `query` are there when the operation has them, and `body` is required when the request body is.
+`params` and `query` are there when the operation has them, and `body` is required when the request body is. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
 
 The JSON request body, and the output, are the schemas of `application/json`, or of a media type that differs from it only in case or in parameters (`application/json; charset=utf-8`), as oRPC reads a body. A `+json` type such as `application/problem+json` is not read: oRPC takes such a body as a file, not as JSON.
 
