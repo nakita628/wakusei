@@ -6,7 +6,7 @@ import type {
   Program,
 } from 'oxc-parser'
 
-import { descendantsWhere, parseSource, textOf } from '../helper/syntax.js'
+import { descendantsWhere, parseSource, textOf, walk } from '../helper/syntax.js'
 
 /**
  * The chain calls the generator writes; any other call (`.use()`, `.errors()`) is re-inserted
@@ -739,6 +739,206 @@ function importOf(
   return `${kind}${clauses.join(',')} from ${textOf(source.code, decl.source)}`
 }
 
+/** What binds a name at the top of a file: an import of it, or a statement that declares it. */
+type Binding =
+  | {
+      readonly kind: 'import'
+      readonly decl: ImportDeclaration
+      readonly specifier: ImportDeclaration['specifiers'][number]
+    }
+  | { readonly kind: 'statement'; readonly key: string; readonly isProcedure: boolean }
+
+/** A name bound by an import. */
+type ImportBinding = Extract<Binding, { readonly kind: 'import' }>
+
+/** Where a code reads a name: a shorthand property (`{ read }`) whole. */
+type Read = { readonly start: number; readonly end: number; readonly isShorthand: boolean }
+
+/** The name an import takes from its module: `default` and `*` for those two forms. */
+function importedName(specifier: ImportDeclaration['specifiers'][number]) {
+  if (specifier.type === 'ImportDefaultSpecifier') return 'default'
+  if (specifier.type === 'ImportNamespaceSpecifier') return '*'
+  return specifier.imported.type === 'Identifier'
+    ? specifier.imported.name
+    : specifier.imported.value
+}
+
+/** The names bound at the top of a file, types included, each with what binds it. */
+function bindingsOf(source: Source): ReadonlyMap<string, Binding> {
+  return new Map<string, Binding>([
+    ...importsOf(source).flatMap((decl) =>
+      decl.specifiers.map(
+        (specifier) => [specifier.local.name, { kind: 'import', decl, specifier }] as const,
+      ),
+    ),
+    ...source.program.body.flatMap((statement) => {
+      const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+      const names =
+        node?.type === 'TSTypeAliasDeclaration' ||
+        node?.type === 'TSInterfaceDeclaration' ||
+        node?.type === 'TSEnumDeclaration'
+          ? [node.id.name]
+          : declaredNames(statement)
+      const binding = {
+        kind: 'statement',
+        key: statementKey(source, statement),
+        isProcedure: procedureOf(statement) !== undefined,
+      } as const
+      return names.map((name) => [name, binding] as const)
+    }),
+  ])
+}
+
+/**
+ * Whether two files bind a name to the same thing: an import of the same name from the same
+ * module (both files are in one directory, so a relative module reads the same), a statement
+ * that reads the same, or a procedure, which the merge makes one.
+ */
+function isSameBinding(a: Binding, b: Binding) {
+  if (a.kind === 'import' && b.kind === 'import') {
+    return (
+      a.decl.source.value === b.decl.source.value &&
+      importedName(a.specifier) === importedName(b.specifier)
+    )
+  }
+  if (a.kind === 'statement' && b.kind === 'statement') {
+    return (a.isProcedure && b.isProcedure) || a.key === b.key
+  }
+  return false
+}
+
+/** Whether `node` declares the name of `identifier` where it stands: a binding, not a read. */
+function isDeclaration(identifier: Node, node: Node | undefined, outer: Node | undefined) {
+  if (node === undefined) return false
+  if (node.type === 'VariableDeclarator') return node.id === identifier
+  if (
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'FunctionDeclaration'
+  ) {
+    return (
+      node.params.some((param) => param === identifier) || ('id' in node && node.id === identifier)
+    )
+  }
+  if (
+    node.type === 'ClassDeclaration' ||
+    node.type === 'ClassExpression' ||
+    node.type === 'TSTypeAliasDeclaration' ||
+    node.type === 'TSInterfaceDeclaration' ||
+    node.type === 'TSEnumDeclaration'
+  ) {
+    return node.id === identifier
+  }
+  if (node.type === 'CatchClause') return node.param === identifier
+  if (node.type === 'TSTypeParameter') return node.name === identifier
+  if (node.type === 'AssignmentPattern') return node.left === identifier
+  // `{ a: b }` and `{ a }` in a pattern declare `b` and `a`.
+  if (node.type === 'Property') {
+    return outer?.type === 'ObjectPattern' && (node.value === identifier || node.shorthand)
+  }
+  return node.type === 'ArrayPattern' || node.type === 'RestElement'
+}
+
+/** Whether `identifier` names no binding where it stands: an object key, a member, a label. */
+function isName(identifier: Node, node: Node | undefined) {
+  if (node === undefined) return false
+  if (node.type === 'MemberExpression') return !node.computed && node.property === identifier
+  if (node.type === 'Property') return !node.computed && !node.shorthand && node.key === identifier
+  if (
+    node.type === 'MethodDefinition' ||
+    node.type === 'PropertyDefinition' ||
+    node.type === 'TSPropertySignature' ||
+    node.type === 'TSMethodSignature'
+  ) {
+    return !node.computed && node.key === identifier
+  }
+  if (node.type === 'TSQualifiedName') return node.right === identifier
+  if (node.type === 'TSEnumMember') return node.id === identifier
+  return (
+    node.type === 'LabeledStatement' ||
+    node.type === 'BreakStatement' ||
+    node.type === 'ContinueStatement'
+  )
+}
+
+/**
+ * Where `program` reads the name `name`, a shorthand property (`{ read }`) whole; `undefined`
+ * when it declares `name` anywhere itself: which reads are of the import then cannot be told
+ * without scopes.
+ */
+function readsOf(program: Node, name: string) {
+  const sites = new Map<number, Read>()
+  const declarations: Node[] = []
+  walk(program, (node, ancestors) => {
+    if (node.type !== 'Identifier' || node.name !== name) return
+    const parent = ancestors.at(-1)
+    if (isDeclaration(node, parent, ancestors.at(-2))) {
+      declarations.push(node)
+      return
+    }
+    if (isName(node, parent)) return
+    const isShorthand = parent?.type === 'Property' && parent.shorthand
+    const site = isShorthand ? parent : node
+    sites.set(site.start, { start: site.start, end: site.end, isShorthand })
+  })
+  return declarations.length > 0 ? undefined : [...sites.values()]
+}
+
+/**
+ * A name a carried code reads that the file it comes from binds, and the file it goes to does
+ * not, or binds otherwise.
+ */
+type Need = {
+  readonly name: string
+  /** The import to carry, or `undefined` when the name cannot keep what it is. */
+  readonly binding: ImportBinding | undefined
+  /** The reads to rename: none when the file it goes to does not bind the name. */
+  readonly reads: readonly Read[]
+}
+
+/** An import a carried code comes with, under the name `local`, and the reads it renames. */
+type CarriedImport = {
+  readonly binding: ImportBinding
+  readonly local: string
+  readonly reads: readonly Read[]
+}
+
+/**
+ * What the names `text` reads need to keep what they are, `text` going from a file that binds
+ * them as `source` does to one that binds them as `target` does. A statement of the first file
+ * needs nothing when the second has no such name: the second failing to compile shows it.
+ */
+function needsOf(
+  text: string,
+  source: ReadonlyMap<string, Binding>,
+  target: ReadonlyMap<string, Binding>,
+) {
+  const { program } = parseSource(text)
+  return [...identifierNames(text)].flatMap((name): readonly Need[] => {
+    const from = source.get(name)
+    const to = target.get(name)
+    if (from === undefined || (to !== undefined && isSameBinding(from, to))) return []
+    const reads = readsOf(program, name)
+    // A key or a member of that name reads nothing.
+    if (reads?.length === 0) return []
+    if (to === undefined) return from.kind === 'import' ? [{ name, binding: from, reads: [] }] : []
+    return from.kind === 'import' && reads !== undefined
+      ? [{ name, binding: from, reads }]
+      : [{ name, binding: undefined, reads: [] }]
+  })
+}
+
+/** An import of what `binding` imports, under the name `local`. */
+function aliasedImport(binding: ImportBinding, local: string, code: string) {
+  const { decl, specifier } = binding
+  const kind = decl.importKind === 'type' ? 'import type ' : 'import '
+  const from = textOf(code, decl.source)
+  if (specifier.type === 'ImportDefaultSpecifier') return `${kind}${local} from ${from}`
+  if (specifier.type === 'ImportNamespaceSpecifier') return `${kind}* as ${local} from ${from}`
+  const type = specifier.importKind === 'type' ? 'type ' : ''
+  return `${kind}{${type}${textOf(code, specifier.imported)} as ${local}} from ${from}`
+}
+
 /**
  * Carries into `code` what the user wrote in `existingCode` for the procedures `code` still
  * has as stubs (handler, `.use()` middleware, calls after `.handler(...)`), with the
@@ -746,37 +946,140 @@ function importOf(
  * implements keeps its own. For procedures that moved from another handler file, as the
  * files written before kebab case do: `code` is the file of their resource, merged with its
  * own existing file first. `managed` lists the project modules whose imports the generator owns.
+ *
+ * A name the carried code reads keeps what it read: one `code` binds otherwise is imported
+ * under a name of its own (`read` of `../summary` as `read2`, beside `read` of `../list`), and
+ * its reads are renamed. A procedure whose names cannot be kept so (a statement of
+ * `existingCode` reads, or one the carried code declares itself) is not carried, and is
+ * named in `conflicts`, with the name, for the run to stop on before it writes a file.
+ * `carried` names the procedures of `existingCode` that were, by their name there.
  */
 export function mergeProcedureBodies(
   existingCode: string,
   code: string,
   managed: ReadonlySet<string> = new Set(),
-) {
+): {
+  readonly code: string
+  readonly conflicts: readonly string[]
+  readonly carried: readonly string[]
+} {
   const existingFile = parse(existingCode)
   const file = parse(code)
-  if (existingFile.errors.length > 0 || file.errors.length > 0) return code
+  if (existingFile.errors.length > 0 || file.errors.length > 0) {
+    return { code, conflicts: [], carried: [] }
+  }
   const own = procedures(file)
   const matches = matchProcedures(procedures(existingFile), own)
-  const moved = own.flatMap((procedure) => {
+  const sourceBindings = bindingsOf(existingFile)
+  const targetBindings = bindingsOf(file)
+  const taken = new Set([...identifierNames(existingCode), ...identifierNames(code)])
+  // The name each import of `existingCode` that `code` binds otherwise comes under, by the
+  // module and the name it imports: one for every procedure that reads it.
+  const aliases = new Map<string, string>()
+  const results = own.flatMap((procedure) => {
     const match = matches.get(procedure.name)
-    const custom = match === undefined ? undefined : extractCustomization(existingFile, match)
+    if (match === undefined) return []
+    const custom = extractCustomization(existingFile, match)
     if (
-      custom === undefined ||
       !hasUserCode(custom) ||
       findCall(procedure, 'handler') === undefined ||
       hasUserCode(extractCustomization(file, procedure))
     ) {
       return []
     }
-    return [{ statement: procedure.statement, text: mergeChain(file, procedure, custom) }]
+    const merged = mergeChain(file, procedure, custom)
+    const needs = needsOf(merged, sourceBindings, targetBindings)
+    const imports = needs.flatMap((need): readonly CarriedImport[] => {
+      if (need.binding === undefined) return []
+      if (need.reads.length === 0) return [{ binding: need.binding, local: need.name, reads: [] }]
+      const key = `${need.binding.decl.source.value}\0${importedName(need.binding.specifier)}`
+      const local =
+        aliases.get(key) ??
+        Array.from({ length: taken.size + 2 }, (_, index) => `${need.name}${index + 2}`).find(
+          (candidate) => !taken.has(candidate),
+        )
+      if (local === undefined) return []
+      taken.add(local)
+      aliases.set(key, local)
+      return [{ binding: need.binding, local, reads: need.reads }]
+    })
+    // The reads of each renamed name, applied last first: names that differ never overlap.
+    const text = imports
+      .flatMap((entry) =>
+        entry.reads.map((site) => ({
+          site,
+          text: site.isShorthand
+            ? `${entry.binding.specifier.local.name}: ${entry.local}`
+            : entry.local,
+        })),
+      )
+      .toSorted((a, b) => b.site.start - a.site.start)
+      .reduce(
+        (renamed, edit) =>
+          `${renamed.slice(0, edit.site.start)}${edit.text}${renamed.slice(edit.site.end)}`,
+        merged,
+      )
+    return [
+      {
+        name: match.name,
+        statement: procedure.statement,
+        text,
+        imports,
+        conflicts: needs
+          .filter((need) => need.binding === undefined)
+          .map((need) => `${match.name} reads ${need.name}`),
+      },
+    ]
   })
-  if (moved.length === 0) return code
-  const used = identifierNames(moved.map((entry) => entry.text).join('\n'))
-  const bound = importedNames(file)
-  const wanted = new Set([...used].filter((name) => !bound.has(name)))
-  const imports = importsOf(existingFile)
-    .filter((decl) => !isOwnedModule(decl.source.value, managed))
-    .flatMap((decl) => importOf(existingFile, decl, wanted) ?? [])
+  const conflicts = results.flatMap((result) => result.conflicts)
+  const moved = results.filter((result) => result.conflicts.length === 0)
+  const carried = moved.map((result) => result.name)
+  if (moved.length === 0) return { code, conflicts, carried }
+  const carriedImports = moved.flatMap((result) => result.imports)
+  const targetImports = importsOf(file)
+  // The first import of each module of `code` that takes named specifiers.
+  const joinable = new Map(
+    targetImports
+      .filter(
+        (decl) =>
+          decl.importKind !== 'type' &&
+          decl.specifiers.every((specifier) => specifier.type !== 'ImportNamespaceSpecifier'),
+      )
+      .toReversed()
+      .map((decl) => [decl.source.value, decl] as const),
+  )
+  // What is carried under its own name: a named specifier of a module the generator owns
+  // joins the import of that module `code` has, as the next run would write it; any other
+  // comes as `existingCode` writes it.
+  const plain = carriedImports.filter((entry) => entry.local === entry.binding.specifier.local.name)
+  const isJoining = (entry: (typeof plain)[number]) =>
+    entry.binding.specifier.type === 'ImportSpecifier' &&
+    entry.binding.decl.importKind !== 'type' &&
+    isOwnedModule(entry.binding.decl.source.value, managed) &&
+    joinable.has(entry.binding.decl.source.value)
+  const joins = Map.groupBy(plain.filter(isJoining), (entry) => entry.binding.decl.source.value)
+  const apart = new Set(
+    plain.filter((entry) => !isJoining(entry)).map((entry) => entry.binding.specifier),
+  )
+  const imports = [
+    ...importsOf(existingFile).flatMap(
+      (decl) =>
+        importOf(
+          existingFile,
+          decl,
+          new Set(
+            decl.specifiers
+              .filter((specifier) => apart.has(specifier))
+              .map((specifier) => specifier.local.name),
+          ),
+        ) ?? [],
+    ),
+    ...new Set(
+      carriedImports
+        .filter((entry) => entry.local !== entry.binding.specifier.local.name)
+        .map((entry) => aliasedImport(entry.binding, entry.local, existingCode)),
+    ),
+  ]
   const body = moved
     .toSorted((a, b) => b.statement.start - a.statement.start)
     .reduce(
@@ -784,15 +1087,34 @@ export function mergeProcedureBodies(
         `${text.slice(0, entry.statement.start)}${entry.text}${text.slice(entry.statement.end)}`,
       code,
     )
-  const end = importsOf(file).at(-1)?.end
-  const carried =
+  const end = targetImports.at(-1)?.end
+  const inserted =
     imports.length === 0
       ? body
       : end === undefined
         ? `${imports.join('\n')}\n\n${body}`
         : `${body.slice(0, end)}\n${imports.join('\n')}${body.slice(end)}`
+  // The imports of `code` come before what was inserted, so their positions still hold.
+  const joined = [...joins]
+    .flatMap(([from, entries]) => {
+      const decl = joinable.get(from)
+      return decl === undefined ? [] : [{ decl, entries }]
+    })
+    .toSorted((a, b) => b.decl.start - a.decl.start)
+    .reduce(
+      (text, { decl, entries }) =>
+        `${text.slice(0, decl.start)}${
+          importOf(
+            file,
+            decl,
+            new Set(decl.specifiers.map((specifier) => specifier.local.name)),
+            entries.map((entry) => textOf(existingCode, entry.binding.specifier)),
+          ) ?? importText(code, decl)
+        }${text.slice(decl.end)}`,
+      inserted,
+    )
   // A stub that took a handler no longer reads the `ORPCError` it threw.
-  return pruneImports(parse(carried), managed)
+  return { code: pruneImports(parse(joined), managed), conflicts, carried }
 }
 
 /**
@@ -847,11 +1169,16 @@ function isSameCustomization(a: Customization, b: Customization) {
  * Whether nothing of `existingCode` is lost once it is deleted: it parses, it holds nothing
  * but imports, procedures and what the generator writes beside them in `codes`
  * (`const os = implement(contract)`), and what the user wrote for each procedure is in one
- * of `codes` (carried there by {@link mergeProcedureBodies}). A stub is no one's code. Any
+ * of `codes` (carried there by {@link mergeProcedureBodies}, which names them in
+ * `carried`: one whose reads it renamed reads otherwise there). A stub is no one's code. Any
  * other statement (a helper, a constant) is the user's and cannot be carried, and neither
  * can an implementation of a procedure that `codes` implement otherwise.
  */
-export function isCarriedWhole(existingCode: string, codes: readonly string[]) {
+export function isCarriedWhole(
+  existingCode: string,
+  codes: readonly string[],
+  carried: ReadonlySet<string> = new Set(),
+) {
   const existingFile = parse(existingCode)
   if (existingFile.errors.length > 0) return false
   const files = codes.map(parse)
@@ -885,8 +1212,8 @@ export function isCarriedWhole(existingCode: string, codes: readonly string[]) {
     const procedure = procedureOf(statement)
     if (procedure === undefined || findCall(procedure, 'handler') === undefined) return false
     const custom = extractCustomization(existingFile, procedure)
-    if (!hasUserCode(custom)) return true
-    const carried = held.get(procedure.name)
-    return carried !== undefined && isSameCustomization(custom, carried)
+    if (!hasUserCode(custom) || carried.has(procedure.name)) return true
+    const heldCustom = held.get(procedure.name)
+    return heldCustom !== undefined && isSameCustomization(custom, heldCustom)
   })
 }

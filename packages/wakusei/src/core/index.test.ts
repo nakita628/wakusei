@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import { parseConfig } from '../config/index.js'
 import { OpenAPIError } from '../openapi/index.js'
 import { ClientImportError } from './client.js'
+import { HandlerMergeError } from './handler-files.js'
 import { orpc } from './index.js'
 import { PackageError } from './packages.js'
 
@@ -871,6 +872,86 @@ export const getUserProfilesId = os
 export * from './user-api-keys'
 export * from './userProfiles'
 `)
+    })
+
+    it('keeps what each handler reads when the two files import one name from two modules', async () => {
+      fs.writeFileSync(
+        'src/handlers/userProfiles.ts',
+        `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import { read } from '../list'
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async () => read())
+`,
+      )
+      fs.writeFileSync(
+        'src/handlers/user_profiles.ts',
+        `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { read } from '../summary'
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => read(input.id))
+`,
+      )
+      await generate({ input: 'kebab.yaml' })
+      const first = read('src/handlers/userProfiles.ts')
+      expect(first).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+import { read } from '../list'
+import { read as read2 } from '../summary'
+
+export const getUserProfiles = os
+  .meta(openapi({ method: 'GET', path: '/userProfiles' }))
+  .handler(async () => read())
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input }) => read2(input.id))
+`)
+      expect(listFiles('src/handlers')).toStrictEqual([
+        'index.ts',
+        'real-time-events.ts',
+        'user-api-keys.ts',
+        'userProfiles.ts',
+      ])
+      await generate({ input: 'kebab.yaml' })
+      expect(read('src/handlers/userProfiles.ts')).toBe(first)
+    })
+
+    it('fails before it writes a file when a handler cannot keep what a name it reads is', async () => {
+      fs.writeFileSync('src/handlers/userProfiles.ts', LIST.replace("'../db'", "'../list'"))
+      const second = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import { db } from '../summary'
+
+export const getUserProfilesId = os
+  .meta(openapi({ method: 'GET', path: '/user_profiles/{id}' }))
+  .handler(async ({ input }) => [1].map((db) => db).concat(db.find(input.id)))
+`
+      fs.writeFileSync('src/handlers/user_profiles.ts', second)
+      const parsed = await Effect.runPromise(
+        parseConfig({ input: 'kebab.yaml', mode: 'server', output: '.' }),
+      )
+      const error = await Effect.runPromise(
+        Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+      )
+      expect(error).toStrictEqual(
+        new HandlerMergeError({
+          message:
+            'cannot carry a handler into the file of its resource without a name it reads changing what it is; rename the import or move the handler by hand, then run again:\n  user_profiles.ts → userProfiles.ts: getUserProfilesId reads db',
+        }),
+      )
+      expect(read('src/handlers/userProfiles.ts')).toBe(LIST.replace("'../db'", "'../list'"))
+      expect(read('src/handlers/user_profiles.ts')).toBe(second)
+      expect(fs.existsSync('src/handlers/index.ts')).toBe(false)
     })
 
     it('keeps a second file that holds a statement that is no procedure', async () => {
