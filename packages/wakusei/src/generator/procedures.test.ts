@@ -557,6 +557,71 @@ describe('a $ref with keywords beside it', () => {
   })
 })
 
+describe('an object body whose properties are checked together, next to parameters', () => {
+  const ID = { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
+  const NAME_OR_CODE = {
+    type: 'object',
+    properties: { name: { type: 'string' }, code: { type: 'integer' } },
+    oneOf: [{ required: ['name'] }, { required: ['code'] }],
+  }
+  const ROUTE =
+    'meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,inputStructure:"detailed"}))'
+  const operation = (schema: unknown) => ({
+    parameters: [ID],
+    requestBody: { required: true, content: json(schema) },
+    responses: { '204': { description: 'No Content' } },
+  })
+
+  it('keeps the request in its parts for a oneOf of its keys, in both modes', () => {
+    const { operations: ops, context: ctx } = makeColliding({}, operation(NAME_OR_CODE))
+    const body =
+      'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success),z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success)]))'
+    const input = `.input(z.object({params:z.object({id:z.string()}),body:${body}}))`
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=os.${ROUTE}${input}.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.${ROUTE}${input}} as const`,
+    )
+  })
+
+  it.each([
+    ['a component with a oneOf of its keys', { $ref: '#/components/schemas/Edit' }, NAME_OR_CODE],
+    [
+      'a component with minProperties',
+      { $ref: '#/components/schemas/Edit' },
+      { type: 'object', properties: { name: { type: 'string' } }, minProperties: 1 },
+    ],
+    [
+      'a component that may be null',
+      { $ref: '#/components/schemas/Edit' },
+      { type: ['object', 'null'], properties: { name: { type: 'string' } } },
+    ],
+  ])('keeps the request in its parts for %s', (_, schema, component) => {
+    const { operations: ops, context: ctx } = makeColliding({ Edit: component }, operation(schema))
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.${ROUTE}.input(z.object({params:z.object({id:z.string()}),body:EditSchema}))} as const`,
+    )
+  })
+
+  it('joins the properties of a body with annotations and additionalProperties', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      {},
+      operation({
+        type: 'object',
+        description: 'An edit',
+        required: ['name'],
+        properties: { name: { type: 'string' } },
+        additionalProperties: false,
+        'x-internal': true,
+      }),
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204})).input(z.object({id:z.string(),name:z.string()}))} as const',
+    )
+  })
+})
+
 describe('makeContract', () => {
   it('builds one router, prefixing every path', () => {
     expect(

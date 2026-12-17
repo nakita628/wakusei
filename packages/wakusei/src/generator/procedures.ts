@@ -131,6 +131,35 @@ function makeParameterOptions(parameter: Parameter) {
   }
 }
 
+/**
+ * The keywords of an object body whose properties join the parameters' fields, beside the
+ * annotations: any other keyword checks the object as a whole (a `oneOf` of its keys,
+ * `minProperties`, `dependentRequired`), which fields one by one do not. `additionalProperties`
+ * is not checked there: the parameters are in the same object.
+ */
+const JOINABLE = new Set(['type', 'properties', 'required', 'additionalProperties'])
+
+/** Whether `type` lets a schema be an object and nothing else. */
+function isObjectType(type: Schema['type']) {
+  return type === undefined || [type].flat().every((each) => each === 'object')
+}
+
+/**
+ * Whether the properties of a body can join the parameters' fields: it has properties, it is
+ * an object and nothing else, and every keyword of it (of its component, for a `$ref`, and
+ * beside the `$ref`) is one the fields check.
+ */
+function isJoinable(body: Schema, resolved: Schema | undefined) {
+  if (resolved?.properties === undefined) return false
+  return [body, resolved].every(
+    (schema) =>
+      isObjectType(schema.type) &&
+      Object.keys(schema).every(
+        (key) => JOINABLE.has(key) || ANNOTATIONS.has(key) || key.startsWith('x-'),
+      ),
+  )
+}
+
 /** Later fields whose key already appeared are dropped: a parameter wins over a body property. */
 function dedupeFields(fields: readonly { readonly key: string; readonly code: string }[]) {
   return fields
@@ -144,9 +173,10 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * parameters, its properties join theirs in one object.
  *
  * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
- * of `additionalProperties` only) keeps the request in its parts instead, which is oRPC's
- * `detailed` input structure: `{params:{…},query:{…},body:…}`, each part present when the
- * operation has it, and `body` required when the request body is.
+ * of `additionalProperties` only), or one that checks its properties together (see
+ * {@link isJoinable}), keeps the request in its parts instead, which is oRPC's `detailed`
+ * input structure: `{params:{…},query:{…},body:…}`, each part present when the operation has
+ * it, and `body` required when the request body is.
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const adapter = makeAdapter(context.lib)
@@ -178,7 +208,7 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     return { code: `.input(${makeSchemaExpression(body, context)})`, isDetailed: false }
   }
   const resolved = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
-  if (body !== undefined && resolved?.properties === undefined) {
+  if (body !== undefined && !isJoinable(body, resolved)) {
     const parts = (
       [
         ['path', 'params'],
