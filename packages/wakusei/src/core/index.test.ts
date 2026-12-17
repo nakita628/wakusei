@@ -1225,6 +1225,44 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
     expect(read('src/handlers/index.ts')).toBe("export * from './posts'\n")
   })
 
+  it('imports the contract into the handler stubs under pathAlias, as the client does', async () => {
+    await generate({ mode: 'contract', template: {}, client: {}, pathAlias: '@/' })
+    expect([
+      read('src/handlers/posts.ts').split('\n')[1],
+      read('src/lib/client.ts').split('\n')[4],
+    ]).toStrictEqual([
+      "import { contract } from '@/contract'",
+      "import { contract } from '@/contract'",
+    ])
+  })
+
+  it('rewrites the relative import of the contract a stub file holds once pathAlias is set', async () => {
+    await generate({ mode: 'contract', template: {} })
+    fs.writeFileSync(
+      'src/handlers/posts.ts',
+      read('src/handlers/posts.ts')
+        .replace(
+          "import { contract } from '../contract'",
+          "import { contract, type Contract } from '../contract'",
+        )
+        .replace(
+          "export const getPosts = os.getPosts.handler(async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
+          "export const getPosts = os.getPosts.handler(async ({ input }): Promise<Contract['getPosts']> => {\n  return []\n})",
+        ),
+    )
+    await generate({ mode: 'contract', template: {}, pathAlias: '@/' })
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 8)).toStrictEqual([
+      "import { implement, ORPCError } from '@orpc/server'",
+      "import { contract } from '@/contract'",
+      "import { type Contract } from '../contract'",
+      '',
+      'const os = implement(contract)',
+      '',
+      "export const getPosts = os.getPosts.handler(async ({ input }): Promise<Contract['getPosts']> => {",
+      '  return []',
+    ])
+  })
+
   it('writes the handler stubs to template.output', async () => {
     await generate({ mode: 'contract', template: { output: 'src/controllers' } })
     expect(listFiles('src')).toStrictEqual([
@@ -2064,6 +2102,18 @@ export type PetJsonMediaTypeSchema = z.infer<typeof PetJsonMediaTypeSchema>
     await generate({ pathAlias: '@/' })
     expect(read('src/handlers/posts.ts').split('\n')[3]).toBe(
       "import { CreatePostSchema, PostSchema } from '@/components'",
+    )
+  })
+
+  it('rewrites the relative import of the schemas a handler file holds once pathAlias is set', async () => {
+    await generate({})
+    const before = read('src/handlers/posts.ts')
+    expect(before.split('\n')[3]).toBe(
+      "import { CreatePostSchema, PostSchema } from '../components'",
+    )
+    await generate({ pathAlias: '@/' })
+    expect(read('src/handlers/posts.ts')).toBe(
+      before.replace("from '../components'", "from '@/components'"),
     )
   })
 

@@ -323,7 +323,7 @@ Each handler file is named after the first segment of its paths in kebab-case: `
 
 `pathAlias`, `prefix` and `package` are checked here because they are spliced into the generated code verbatim: a quote, a backslash or whitespace would close a `'...'` literal early.
 
-A generated file imports the schemas relatively, under `pathAlias` when they are written inside `<output>/src`, and by `package` when they are written into another package — the directory of the nearest `package.json` above an output is its package. A file that would import them from another package without one fails the run and names the field to set.
+A generated file imports the schemas relatively, under `pathAlias` when they are written inside `<output>/src`, and by `package` when they are written into another package — the directory of the nearest `package.json` above an output is its package. A file that would import them from another package without one fails the run and names the field to set. The handler stubs of a contract import it the same way, relatively or under `pathAlias`. Once `pathAlias` is set, a handler file written before it has its relative import of the schemas or the contract rewritten under it.
 
 ```ts
 // wakusei.config.ts

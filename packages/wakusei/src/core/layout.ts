@@ -286,19 +286,40 @@ function isInside(dir: string, file: string) {
 }
 
 /**
+ * The package a module in `fromDir` imports the schemas by, when they are written into another
+ * one, and otherwise the file they are imported from. `resolvePackageRoots` has seen to it
+ * that another package names its `package`.
+ */
+function makeSchemasSource(layout: Layout, fromDir: string) {
+  if (!isSchemasPackage(layout, fromDir) && layout.schemas.package !== undefined) {
+    return { package: layout.schemas.package }
+  }
+  return {
+    file: layout.schemas.split ? path.join(layout.schemas.file, 'index.ts') : layout.schemas.file,
+  }
+}
+
+/**
  * The specifier a module in `fromDir` imports the schemas with: by `package` from another
  * package, under the path alias (which stands for `<output>/src`) when the schemas are in
- * there, and relatively otherwise. `resolvePackageRoots` has seen to it that another
- * package names its `package`.
+ * there, and relatively otherwise.
  */
 export function makeSchemasSpecifier(layout: Layout, fromDir: string) {
-  if (!isSchemasPackage(layout, fromDir) && layout.schemas.package !== undefined) {
-    return layout.schemas.package
-  }
-  const file = layout.schemas.split
-    ? path.join(layout.schemas.file, 'index.ts')
-    : layout.schemas.file
-  return makeLocalSpecifier(layout.base, layout.pathAlias, fromDir, file)
+  const source = makeSchemasSource(layout, fromDir)
+  return 'package' in source
+    ? source.package
+    : makeLocalSpecifier(layout.base, layout.pathAlias, fromDir, source.file)
+}
+
+/**
+ * The specifiers a module in `fromDir` may import the schemas with: `package`, or the ones
+ * {@link makeLocalSpecifiers} gives.
+ */
+export function makeSchemasSpecifiers(layout: Layout, fromDir: string): ReadonlySet<string> {
+  const source = makeSchemasSource(layout, fromDir)
+  return 'package' in source
+    ? new Set([source.package])
+    : makeLocalSpecifiers(layout.base, layout.pathAlias, fromDir, source.file)
 }
 
 /**
@@ -318,4 +339,21 @@ export function makeLocalSpecifier(
     return rel === '' ? alias : `${alias}/${rel}`
   }
   return makeRelativeSpecifier(fromDir, file)
+}
+
+/**
+ * The specifiers a module in `fromDir` may import `file` of the same package with: the one
+ * {@link makeLocalSpecifier} gives first, and the relative one, which a module written before
+ * `pathAlias` was set holds.
+ */
+export function makeLocalSpecifiers(
+  base: string,
+  pathAlias: string | undefined,
+  fromDir: string,
+  file: string,
+): ReadonlySet<string> {
+  return new Set([
+    makeLocalSpecifier(base, pathAlias, fromDir, file),
+    makeRelativeSpecifier(fromDir, file),
+  ])
 }
