@@ -139,6 +139,8 @@ Each operation of the document is a procedure, named after its method and path (
 ⚠️ skipped OPTIONS /files/{id}, which an oRPC route cannot declare
 ```
 
+An OpenAPI 3.1 `webhooks` entry, a request the API sends to its consumers, is generated as if the API served it, at `/<name>` (after `prefix`). `orderShipped` with a `post` operation is `postOrderShipped`, routed `POST /orderShipped`: a handler file `order-shipped.ts` in server mode, and a procedure of the contract, so a method of the client, in contract mode. That is the procedure of an application that receives the webhook. No option leaves webhooks out: for the API that sends them, generate from a document without them.
+
 ### Procedure Input
 
 Path, query and header parameters and the request body make up the input of a procedure, in both modes:
