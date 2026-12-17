@@ -1,10 +1,10 @@
-import { os } from '@orpc/server'
+import { os, ORPCError } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
-import { CreatePostSchema, PostSchema, PostStatusSchema } from '../components'
+import { CreatePostSchema, LikesSchema, PostSchema, PostStatusSchema } from '../components'
 
 export const getPosts = os
-  .meta(openapi({ method: 'GET', path: '/posts', summary: 'List posts' }))
+  .meta(openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }))
   .input(
     z.object({
       limit: z
@@ -33,7 +33,14 @@ export const postPosts = os
   })
 
 export const getPostsPostId = os
-  .meta(openapi({ method: 'GET', path: '/posts/{postId}', successDescription: 'The post' }))
+  .meta(
+    openapi({
+      method: 'GET',
+      path: '/posts/{postId}',
+      operationId: 'getPost',
+      successDescription: 'The post',
+    }),
+  )
   .input(
     z.object({
       postId: z.preprocess(
@@ -54,6 +61,21 @@ export const getPostsPostId = os
     }
   })
 
+export const headPostsPostId = os
+  .meta(openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .handler(async ({ input }) => {
+    throw new ORPCError('NOT_IMPLEMENTED')
+  })
+
 export const putPostsPostId = os
   .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))
   .input(
@@ -72,18 +94,67 @@ export const putPostsPostId = os
   })
 
 export const deletePostsPostId = os
-  .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+  .meta(
+    openapi({
+      method: 'DELETE',
+      path: '/posts/{postId}',
+      successStatus: 204,
+      inputStructure: 'detailed',
+    }),
+  )
   .input(
     z.object({
-      postId: z.preprocess(
-        (val) =>
-          typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val) ? globalThis.Number(val) : val,
-        z.number().int().min(1),
-      ),
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      query: z.object({ cascade: z.stringbool().exactOptional() }).exactOptional(),
     }),
   )
   .handler(async ({ input }) => {
     return undefined
+  })
+
+export const patchPostsPostId = os
+  .meta(
+    openapi({
+      method: 'PATCH',
+      path: '/posts/{postId}',
+      successDescription: 'Patched',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      body: z
+        .looseObject({
+          title: z.string().min(1).exactOptional(),
+          status: PostStatusSchema.exactOptional(),
+        })
+        .refine((val) => globalThis.Object.keys(val).length >= 1),
+    }),
+  )
+  .output(PostSchema)
+  .handler(async ({ input }) => {
+    return {
+      id: input.params.postId,
+      title: input.body.title ?? 'untitled',
+      status: input.body.status ?? 'draft',
+    }
   })
 
 export const putPostsPostIdRatings = os
@@ -107,3 +178,64 @@ export const putPostsPostIdRatings = os
   .handler(async ({ input }) =>
     input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
   )
+
+export const postPostsPostIdLikes = os
+  .meta(openapi({ method: 'POST', path: '/posts/{postId}/likes', outputStructure: 'detailed' }))
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+    }),
+  )
+  .output(
+    z.union([
+      z.object({
+        status: z.literal(200).meta({ description: 'Already liked' }),
+        body: LikesSchema,
+      }),
+      z.object({
+        status: z.literal(201).meta({ description: 'Liked' }),
+        headers: z.object({ location: z.string() }),
+        body: LikesSchema,
+      }),
+    ]),
+  )
+  .handler(async ({ input }) => {
+    return {
+      status: 201,
+      headers: { location: `/posts/${input.postId}/likes` },
+      body: { count: 1 },
+    }
+  })
+
+export const postPostsPostIdAttachments = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/attachments',
+      successStatus: 201,
+      successDescription: 'Attached',
+    }),
+  )
+  .input(
+    z.object({
+      postId: z.preprocess(
+        (val) =>
+          typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val) ? globalThis.Number(val) : val,
+        z.number().int().min(1),
+      ),
+      file: z.file(),
+      caption: z.string().exactOptional(),
+    }),
+  )
+  .output(z.object({ name: z.string(), size: z.int().min(0), caption: z.string().exactOptional() }))
+  .handler(async ({ input }) => {
+    return {
+      name: input.file.name,
+      size: input.file.size,
+      ...(input.caption === undefined ? {} : { caption: input.caption }),
+    }
+  })

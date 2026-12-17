@@ -34,11 +34,12 @@ describe('wakuseiVite in a Vite dev server', () => {
       await vi.waitFor(
         () => {
           expect(existsSync(handlersIndex)).toBe(true)
+          // The barrel exists from the moment it is opened: wait for what is written into it.
+          expect(readFileSync(handlersIndex, 'utf8')).toBe(
+            "export * from './me'\nexport * from './post-published'\nexport * from './posts'\nexport * from './subscriptions'\nexport * from './tree'\nexport * from './users'\n",
+          )
         },
         { timeout: 60_000 },
-      )
-      expect(readFileSync(handlersIndex, 'utf8')).toBe(
-        "export * from './post-published'\nexport * from './posts'\nexport * from './tree'\nexport * from './users'\n",
       )
     } finally {
       await server.close()

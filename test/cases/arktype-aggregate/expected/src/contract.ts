@@ -1,11 +1,21 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
-import { CreatePostSchema, NodeSchema, PostSchema, PostStatusSchema, User2Schema } from './api'
+import {
+  CreatePostSchema,
+  LikesSchema,
+  NodeSchema,
+  PostSchema,
+  PostStatusSchema,
+  User2Schema,
+  UserSchema,
+} from './api'
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts', summary: 'List posts' }))
+    .meta(
+      openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }),
+    )
     .input(
       type({
         'limit?': type('string')
@@ -25,7 +35,14 @@ export const contract = {
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}', successDescription: 'The post' }))
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}',
+        operationId: 'getPost',
+        successDescription: 'The post',
+      }),
+    )
     .input(
       type({
         postId: type('string')
@@ -39,6 +56,22 @@ export const contract = {
       }),
     )
     .output(PostSchema),
+  headPostsPostId: oc
+    .meta(
+      openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }),
+    )
+    .input(
+      type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+      }),
+    ),
   putPostsPostId: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))
     .input(
@@ -56,19 +89,77 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        successStatus: 204,
+        inputStructure: 'detailed',
+      }),
+    )
     .input(
       type({
-        postId: type('string')
-          .pipe((data, ctx) => {
-            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
-              ? globalThis.Number(data)
-              : globalThis.Number.NaN
-            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
-          })
-          .to('number.integer >= 1'),
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        'query?': type({
+          'cascade?': type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe(
+            (data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data),
+          ),
+        }),
       }),
     ),
+  patchPostsPostId: oc
+    .meta(
+      openapi({
+        method: 'PATCH',
+        path: '/posts/{postId}',
+        successDescription: 'Patched',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      type({
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        body: type({
+          'title?': type('string').narrow(
+            (data, ctx) =>
+              globalThis.Array.from(data).length >= 1 ||
+              ctx.reject({
+                code: 'minLength',
+                rule: 1,
+                actual: globalThis.String(globalThis.Array.from(data).length),
+              }),
+          ),
+          'status?': PostStatusSchema,
+        })
+          .narrow((data) => globalThis.Object.keys(data).length >= 1)
+          .and(
+            type('object').narrow(
+              (data, ctx) =>
+                (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+                ctx.mustBe('an object'),
+            ),
+          ),
+      }),
+    )
+    .output(PostSchema),
   putPostsPostIdRatings: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
     .input(
@@ -92,10 +183,99 @@ export const contract = {
       }),
     )
     .output(type('number.integer[]')),
+  postPostsPostIdLikes: oc
+    .meta(openapi({ method: 'POST', path: '/posts/{postId}/likes', outputStructure: 'detailed' }))
+    .input(
+      type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+      }),
+    )
+    .output(
+      type({ status: type('200').describe('Already liked'), body: LikesSchema }).or(
+        type({
+          status: type('201').describe('Liked'),
+          headers: type({ location: type('string') }),
+          body: LikesSchema,
+        }),
+      ),
+    ),
+  postPostsPostIdAttachments: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/attachments',
+        successStatus: 201,
+        successDescription: 'Attached',
+      }),
+    )
+    .input(
+      type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+        file: type('File'),
+        'caption?': type('string'),
+      }),
+    )
+    .output(type({ name: 'string', size: 'number.integer >= 0', 'caption?': 'string' })),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(type({ id: type('string') }))
     .output(User2Schema),
+  getMe: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/me',
+        successDescription: 'The caller',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(type({ headers: type({ 'x-user-id': type('string') }) }))
+    .output(
+      type({
+        user: User2Schema,
+        'profile?': type(UserSchema).and(
+          type('unknown').narrow(
+            (data) =>
+              typeof data !== 'object' ||
+              data === null ||
+              globalThis.Array.isArray(data) ||
+              type({ login: 'unknown' }).allows(data),
+          ),
+        ),
+      }),
+    ),
+  postSubscriptions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/subscriptions',
+        successStatus: 201,
+        successDescription: 'Subscribed',
+      }),
+    )
+    .input(
+      type({
+        email: 'string',
+        'weekly?': type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) =>
+          /^(?:true|1|yes|on|y|enabled)$/i.test(data),
+        ),
+      }),
+    )
+    .output(type({ email: 'string', weekly: 'boolean' })),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
 } as const

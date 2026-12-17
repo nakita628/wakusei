@@ -3,6 +3,7 @@ info: { title: Blog, version: 1.0.0 }
 paths:
   /posts:
     get:
+      operationId: listPosts
       summary: List posts
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -25,12 +26,19 @@ paths:
             content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } },
           }
         '400': { $ref: '#/components/responses/BadRequest' }
+    # An oRPC route cannot declare OPTIONS: the run skips it and says so.
+    options:
+      responses: { '204': { description: The methods /posts allows } }
   /posts/{postId}:
     parameters:
       - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
     get:
+      operationId: getPost
       responses:
         '200': { $ref: '#/components/responses/PostFound' }
+    # Routed as HEAD; no overlay body, so it stays the stub that answers 501.
+    head:
+      responses: { '200': { description: The post exists } }
     put:
       requestBody:
         content: { application/json: { schema: { $ref: '#/components/schemas/UpdatePost' } } }
@@ -40,7 +48,27 @@ paths:
             description: Updated,
             content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } },
           }
+    # Properties checked together (minProperties): the body stays apart from the path parameter.
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1 }
+                status: { $ref: '#/components/schemas/PostStatus' }
+      responses:
+        '200':
+          {
+            description: Patched,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } },
+          }
+    # A query parameter of a method other than GET: kept apart, as oRPC reads it there.
     delete:
+      parameters: [{ name: cascade, in: query, schema: { type: boolean } }]
       responses: { '204': { description: No Content } }
   /posts/{postId}/ratings:
     put:
@@ -57,15 +85,91 @@ paths:
             description: OK,
             content: { application/json: { schema: { type: array, items: { type: integer } } } },
           }
+  # Two 2xx answers, one with a required header: each is described by its status.
+  /posts/{postId}/likes:
+    post:
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          {
+            description: Already liked,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Likes' } } },
+          }
+        '201':
+          description: Liked
+          headers: { Location: { required: true, schema: { type: string } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Likes' } } }
+  /posts/{postId}/attachments:
+    post:
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                caption: { type: string }
+      responses:
+        '201':
+          description: Attached
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, size]
+                properties:
+                  name: { type: string }
+                  size: { type: integer, minimum: 0 }
+                  caption: { type: string }
   /users/{id}:
     get:
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses:
         '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/User' } } },
-          }
+          description: OK
+          content:
+            'application/json; charset=utf-8': { schema: { $ref: '#/components/schemas/User' } }
+  /me:
+    get:
+      parameters:
+        - { name: X-User-Id, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The caller
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  # Names a schema whose identifier collides with User's, and checks beside the $ref.
+                  profile: { $ref: '#/components/schemas/user', required: [login] }
+  # No overlay body: every procedure of this file is the stub that answers 501.
+  /subscriptions:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [email]
+              properties: { email: { type: string }, weekly: { type: boolean } }
+      responses:
+        '201':
+          description: Subscribed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, weekly]
+                properties: { email: { type: string }, weekly: { type: boolean } }
   /tree:
     get:
       responses:
@@ -106,6 +210,7 @@ components:
     user: { type: object, properties: { login: { type: string } } }
     User: { type: object, required: [id], properties: { id: { type: string } } }
     Error: { type: object, required: [message], properties: { message: { type: string } } }
+    Likes: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } }
   parameters:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
   headers:

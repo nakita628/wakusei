@@ -58,3 +58,7 @@ export type User2Schema = z.infer<typeof User2Schema>
 export const ErrorSchema = z.object({ message: z.string() })
 
 export type ErrorSchema = z.infer<typeof ErrorSchema>
+
+export const LikesSchema = z.object({ count: z.int().min(0) })
+
+export type LikesSchema = z.infer<typeof LikesSchema>

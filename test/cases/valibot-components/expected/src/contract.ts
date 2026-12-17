@@ -1,11 +1,21 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
-import { CreatePostSchema, NodeSchema, PostSchema, PostStatusSchema, User2Schema } from './schemas'
+import {
+  CreatePostSchema,
+  LikesSchema,
+  NodeSchema,
+  PostSchema,
+  PostStatusSchema,
+  User2Schema,
+  UserSchema,
+} from './schemas'
 
 export const contract = {
   getPosts: oc
-    .meta(openapi({ method: 'GET', path: '/posts', summary: 'List posts' }))
+    .meta(
+      openapi({ method: 'GET', path: '/posts', operationId: 'listPosts', summary: 'List posts' }),
+    )
     .input(
       v.object({
         limit: v.optional(
@@ -29,7 +39,14 @@ export const contract = {
     .input(CreatePostSchema)
     .output(PostSchema),
   getPostsPostId: oc
-    .meta(openapi({ method: 'GET', path: '/posts/{postId}', successDescription: 'The post' }))
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}',
+        operationId: 'getPost',
+        successDescription: 'The post',
+      }),
+    )
     .input(
       v.object({
         postId: v.pipe(
@@ -44,6 +61,23 @@ export const contract = {
       }),
     )
     .output(PostSchema),
+  headPostsPostId: oc
+    .meta(
+      openapi({ method: 'HEAD', path: '/posts/{postId}', successDescription: 'The post exists' }),
+    )
+    .input(
+      v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+      }),
+    ),
   putPostsPostId: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}', successDescription: 'Updated' }))
     .input(
@@ -62,20 +96,76 @@ export const contract = {
     )
     .output(PostSchema),
   deletePostsPostId: oc
-    .meta(openapi({ method: 'DELETE', path: '/posts/{postId}', successStatus: 204 }))
+    .meta(
+      openapi({
+        method: 'DELETE',
+        path: '/posts/{postId}',
+        successStatus: 204,
+        inputStructure: 'detailed',
+      }),
+    )
     .input(
       v.object({
-        postId: v.pipe(
-          v.string(),
-          v.regex(/^-?(?:0|[1-9]\d*)$/),
-          v.metadata({ type: 'integer', minimum: 1 }),
-          v.transform((input) => globalThis.Number(input)),
-          v.number(),
-          v.safeInteger(),
-          v.minValue(1),
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        query: v.optional(
+          v.object({
+            cascade: v.optional(
+              v.pipe(
+                v.string(),
+                v.metadata({ type: 'boolean' }),
+                v.pipe(
+                  v.string(),
+                  v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),
+                  v.transform((input) => /^(?:true|1|yes|on|y|enabled)$/i.test(input)),
+                ),
+              ),
+            ),
+          }),
         ),
       }),
     ),
+  patchPostsPostId: oc
+    .meta(
+      openapi({
+        method: 'PATCH',
+        path: '/posts/{postId}',
+        successDescription: 'Patched',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      v.object({
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        body: v.pipe(
+          v.looseObject({
+            title: v.exactOptional(v.pipe(v.string(), v.minCodePoints(1))),
+            status: v.exactOptional(PostStatusSchema),
+          }),
+          v.check((input) => globalThis.Object.keys(input).length >= 1),
+        ),
+      }),
+    )
+    .output(PostSchema),
   putPostsPostIdRatings: oc
     .meta(openapi({ method: 'PUT', path: '/posts/{postId}/ratings', inputStructure: 'detailed' }))
     .input(
@@ -110,10 +200,133 @@ export const contract = {
       }),
     )
     .output(v.array(v.pipe(v.number(), v.integer()))),
+  postPostsPostIdLikes: oc
+    .meta(openapi({ method: 'POST', path: '/posts/{postId}/likes', outputStructure: 'detailed' }))
+    .input(
+      v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+      }),
+    )
+    .output(
+      v.union([
+        v.object({
+          status: v.pipe(v.literal(200), v.description('Already liked')),
+          body: LikesSchema,
+        }),
+        v.object({
+          status: v.pipe(v.literal(201), v.description('Liked')),
+          headers: v.object({ location: v.string() }),
+          body: LikesSchema,
+        }),
+      ]),
+    ),
+  postPostsPostIdAttachments: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/attachments',
+        successStatus: 201,
+        successDescription: 'Attached',
+      }),
+    )
+    .input(
+      v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+        file: v.file(),
+        caption: v.optional(v.string()),
+      }),
+    )
+    .output(
+      v.object({
+        name: v.string(),
+        size: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        caption: v.exactOptional(v.string()),
+      }),
+    ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(v.object({ id: v.string() }))
     .output(User2Schema),
+  getMe: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/me',
+        successDescription: 'The caller',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(v.object({ headers: v.object({ 'x-user-id': v.string() }) }))
+    .output(
+      v.object({
+        user: User2Schema,
+        profile: v.exactOptional(
+          v.intersect([
+            UserSchema,
+            v.pipe(
+              v.any(),
+              v.check(
+                (input) =>
+                  typeof input !== 'object' ||
+                  input === null ||
+                  globalThis.Array.isArray(input) ||
+                  v.safeParse(
+                    v.pipe(
+                      v.looseObject({}),
+                      v.check((input) =>
+                        ['login'].every((key) => globalThis.Object.hasOwn(input, key)),
+                      ),
+                    ),
+                    input,
+                  ).success,
+              ),
+            ),
+          ]),
+        ),
+      }),
+    ),
+  postSubscriptions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/subscriptions',
+        successStatus: 201,
+        successDescription: 'Subscribed',
+      }),
+    )
+    .input(
+      v.object({
+        email: v.string(),
+        weekly: v.exactOptional(
+          v.pipe(
+            v.string(),
+            v.metadata({ type: 'boolean' }),
+            v.pipe(
+              v.string(),
+              v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),
+              v.transform((input) => /^(?:true|1|yes|on|y|enabled)$/i.test(input)),
+            ),
+          ),
+        ),
+      }),
+    )
+    .output(v.object({ email: v.string(), weekly: v.boolean() })),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
 } as const

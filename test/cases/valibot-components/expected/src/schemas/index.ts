@@ -1,6 +1,7 @@
 export * from './author'
 export * from './createPost'
 export * from './error'
+export * from './likes'
 export * from './node'
 export * from './post'
 export * from './postStatus'

@@ -1,4 +1,4 @@
-import { implement } from '@orpc/server'
+import { implement, ORPCError } from '@orpc/server'
 import { contract } from '../contract'
 
 const os = implement(contract)
@@ -21,6 +21,10 @@ export const getPostsPostId = os.getPostsPostId.handler(async ({ input }) => {
   }
 })
 
+export const headPostsPostId = os.headPostsPostId.handler(async ({ input }) => {
+  throw new ORPCError('NOT_IMPLEMENTED')
+})
+
 export const putPostsPostId = os.putPostsPostId.handler(async ({ input }) => {
   return { id: input.postId, title: input.title ?? 'untitled', status: 'draft' }
 })
@@ -29,6 +33,28 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
   return undefined
 })
 
+export const patchPostsPostId = os.patchPostsPostId.handler(async ({ input }) => {
+  return {
+    id: input.params.postId,
+    title: input.body.title ?? 'untitled',
+    status: input.body.status ?? 'draft',
+  }
+})
+
 export const putPostsPostIdRatings = os.putPostsPostIdRatings.handler(async ({ input }) =>
   input.query?.replace === true ? input.body : [input.params.postId, ...input.body],
+)
+
+export const postPostsPostIdLikes = os.postPostsPostIdLikes.handler(async ({ input }) => {
+  return { status: 201, headers: { location: `/posts/${input.postId}/likes` }, body: { count: 1 } }
+})
+
+export const postPostsPostIdAttachments = os.postPostsPostIdAttachments.handler(
+  async ({ input }) => {
+    return {
+      name: input.file.name,
+      size: input.file.size,
+      ...(input.caption === undefined ? {} : { caption: input.caption }),
+    }
+  },
 )
