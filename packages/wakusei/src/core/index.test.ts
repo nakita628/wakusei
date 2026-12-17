@@ -232,6 +232,9 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+/** The body of a stub the generator writes, after its first line. */
+const STUB = "  throw new ORPCError('NOT_IMPLEMENTED')\n})"
+
 async function generate(config: { readonly [k: string]: unknown }) {
   const parsed = await Effect.runPromise(
     parseConfig({ input: 'openapi.yaml', mode: 'server', output: '.', ...config }),
@@ -1024,9 +1027,10 @@ export const getUserProfilesId = os
       expect(read('src/handlers/user_profiles.ts')).toBe(FIND)
     })
 
-    it('carries the implementations in contract mode', async () => {
+    it('carries the implementations in contract mode, from a file with an os of its own', async () => {
       await generate({ input: 'kebab.yaml', mode: 'contract', template: {} })
       const own = read('src/handlers/user-profiles.ts')
+      // Written before the stubs imported the os of src/index.ts.
       fs.writeFileSync(
         'src/handlers/user_profiles.ts',
         "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\nimport { db } from '../db'\n\nconst os = implement(contract)\n\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  return db.find(input.id)\n})\n",
@@ -1041,8 +1045,8 @@ export const getUserProfilesId = os
       expect(read('src/handlers/user-profiles.ts')).toBe(
         own
           .replace(
-            "import { contract } from '../contract'\n",
-            "import { contract } from '../contract'\nimport { db } from '../db'\n",
+            "import { os } from '..'\n",
+            "import { os } from '..'\nimport { db } from '../db'\n",
           )
           .replace(
             "\nexport const getUserProfilesId = os.getUserProfilesId.handler(async ({ input }) => {\n  throw new ORPCError('NOT_IMPLEMENTED')\n})",
@@ -1062,11 +1066,8 @@ export const getUserProfilesId = os
       'user-api-keys.ts',
       'user-profiles.ts',
     ])
-    expect(read('src/handlers/RealTime_Events.ts'))
-      .toBe(`import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract'
-
-const os = implement(contract)
+    expect(read('src/handlers/RealTime_Events.ts')).toBe(`import { ORPCError } from '@orpc/server'
+import { os } from '..'
 
 export const getRealTimeEvents = os.getRealTimeEvents.handler(async () => {
   throw new ORPCError('NOT_IMPLEMENTED')
@@ -1239,12 +1240,17 @@ export type TagSchema = z.infer<typeof TagSchema>
 `)
   })
 
-  it('writes handler stubs implementing the contract with template', async () => {
+  it('writes handler stubs implementing the contract from the os of src/index.ts, which it writes', async () => {
     await generate({ mode: 'contract', template: {} })
-    expect(read('src/handlers/posts.ts')).toBe(`import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract'
+    expect(read('src/index.ts')).toBe(`import { implement } from '@orpc/server'
+import { contract } from './contract'
 
-const os = implement(contract)
+// The handler files import \`os\` from this module: load them here with \`import()\`, as a
+// static import would run them before \`os\` is defined.
+export const os = implement(contract)
+`)
+    expect(read('src/handlers/posts.ts')).toBe(`import { ORPCError } from '@orpc/server'
+import { os } from '..'
 
 export const getPosts = os.getPosts.handler(async ({ input }) => {
   throw new ORPCError('NOT_IMPLEMENTED')
@@ -1262,18 +1268,23 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
     expect(read('src/handlers/index.ts')).toBe("export * from './posts'\n")
   })
 
-  it('imports the contract into the handler stubs under pathAlias, as the client does', async () => {
+  it('imports the contract into src/index.ts under pathAlias, as the client does', async () => {
     await generate({ mode: 'contract', template: {}, client: {}, pathAlias: '@/' })
     expect([
+      read('src/index.ts').split('\n')[1],
       read('src/handlers/posts.ts').split('\n')[1],
       read('src/lib/client.ts').split('\n')[4],
     ]).toStrictEqual([
       "import { contract } from '@/contract'",
+      "import { os } from '..'",
       "import { contract } from '@/contract'",
     ])
   })
 
   it('rewrites the relative import of the contract a stub file holds once pathAlias is set', async () => {
+    // A src/index.ts of the user's that exports no os: each stub file has its own.
+    fs.mkdirSync('src')
+    fs.writeFileSync('src/index.ts', 'export {}\n')
     await generate({ mode: 'contract', template: {} })
     fs.writeFileSync(
       'src/handlers/posts.ts',
@@ -1306,13 +1317,140 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
       'contract.ts',
       'controllers/index.ts',
       'controllers/posts.ts',
+      'index.ts',
     ])
-    expect(read('src/controllers/posts.ts').split('\n')[1]).toBe(
-      "import { contract } from '../contract'",
-    )
+    expect(read('src/controllers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
   })
 
-  it('keeps an implemented handler, its middleware and the implement(contract) line', async () => {
+  it('leaves src/index.ts to the user once written: their code stays beside the os the stubs import', async () => {
+    await generate({ mode: 'contract', template: {} })
+    const mine = `import { implement, ORPCError } from '@orpc/server'
+import { contract } from './contract'
+
+export const os = implement(contract).$context<{ user?: string }>()
+
+export const authed = os.use(async ({ context, next }) => {
+  if (context.user === undefined) throw new ORPCError('UNAUTHORIZED')
+  return next({ context: { user: context.user } })
+})
+
+if (import.meta.main) {
+  import('./handlers').then((handlers) => serve(os.router(handlers)))
+}
+`
+    fs.writeFileSync('src/index.ts', mine)
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/index.ts')).toBe(mine)
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 3)).toStrictEqual([
+      "import { ORPCError } from '@orpc/server'",
+      "import { os } from '..'",
+      '',
+    ])
+  })
+
+  it('gives each stub file its own os while src/index.ts exports none, and leaves the file be', async () => {
+    fs.mkdirSync('src')
+    const mine = "import * as router from './handlers'\n\nexport { router }\n"
+    fs.writeFileSync('src/index.ts', mine)
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/index.ts')).toBe(mine)
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
+      "import { implement, ORPCError } from '@orpc/server'",
+      "import { contract } from '../contract'",
+      '',
+      'const os = implement(contract)',
+      '',
+    ])
+  })
+
+  it('shares the os src/index.ts re-exports', async () => {
+    fs.mkdirSync('src')
+    fs.writeFileSync('src/index.ts', "export { os } from './orpc'\n")
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/index.ts')).toBe("export { os } from './orpc'\n")
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
+  })
+
+  it('shares no implementer while src/index.ts does not parse, and leaves it as it is', async () => {
+    fs.mkdirSync('src')
+    fs.writeFileSync('src/index.ts', 'export const os =\n')
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/index.ts')).toBe('export const os =\n')
+    expect(read('src/handlers/posts.ts').split('\n')[3]).toBe('const os = implement(contract)')
+  })
+
+  it("takes the os of src/index.ts into a stub file that has the generator's own, keeping its handlers", async () => {
+    // Stub files written while src/index.ts exported no os.
+    fs.mkdirSync('src')
+    fs.writeFileSync('src/index.ts', 'export {}\n')
+    await generate({ mode: 'contract', template: {} })
+    fs.writeFileSync(
+      'src/handlers/posts.ts',
+      read('src/handlers/posts.ts').replace(
+        `export const getPosts = os.getPosts.handler(async ({ input }) => {\n${STUB}`,
+        'export const getPosts = os.getPosts.handler(async ({ input }) => {\n  return []\n})',
+      ),
+    )
+    fs.writeFileSync(
+      'src/index.ts',
+      "import { implement } from '@orpc/server'\nimport { contract } from './contract'\n\nexport const os = implement(contract)\n",
+    )
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 8)).toStrictEqual([
+      "import { ORPCError } from '@orpc/server'",
+      "import { os } from '..'",
+      '',
+      'export const getPosts = os.getPosts.handler(async ({ input }) => {',
+      '  return []',
+      '})',
+      '',
+      'export const postPosts = os.postPosts.handler(async ({ input }) => {',
+    ])
+  })
+
+  it('keeps the os a stub file declares when the user changed it, and imports none', async () => {
+    fs.mkdirSync('src')
+    fs.writeFileSync('src/index.ts', 'export {}\n')
+    await generate({ mode: 'contract', template: {} })
+    fs.writeFileSync(
+      'src/handlers/posts.ts',
+      read('src/handlers/posts.ts').replace(
+        'const os = implement(contract)',
+        'const os = implement(contract).$context<{ user: string }>()',
+      ),
+    )
+    fs.rmSync('src/index.ts')
+    await generate({ mode: 'contract', template: {} })
+    expect(read('src/index.ts').split('\n').at(-2)).toBe('export const os = implement(contract)')
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
+      "import { ORPCError, implement } from '@orpc/server'",
+      "import { contract } from '../contract'",
+      '',
+      'const os = implement(contract).$context<{ user: string }>()',
+      '',
+    ])
+  })
+
+  it('writes no index.ts outside the output: stubs written to the output itself have their own os', async () => {
+    await generate({ mode: 'contract', output: 'api', template: { output: '.' } })
+    expect(fs.existsSync('index.ts')).toBe(false)
+    expect(read('api/posts.ts').split('\n').slice(0, 4)).toStrictEqual([
+      "import { implement, ORPCError } from '@orpc/server'",
+      "import { contract } from './src/contract'",
+      '',
+      'const os = implement(contract)',
+    ])
+  })
+
+  it('shares no implementer when the client is written to src/index.ts', async () => {
+    await generate({ mode: 'contract', template: {}, client: { output: 'src/index.ts' } })
+    expect(read('src/index.ts').split('\n')[0]).toBe(
+      "import { createORPCClient } from '@orpc/client'",
+    )
+    expect(read('src/handlers/posts.ts').split('\n')[3]).toBe('const os = implement(contract)')
+  })
+
+  it('keeps an implemented handler and its middleware', async () => {
     await generate({ mode: 'contract', template: {} })
     fs.writeFileSync(
       'src/handlers/posts.ts',
@@ -1322,10 +1460,8 @@ export const deletePostsPostId = os.deletePostsPostId.handler(async ({ input }) 
       ),
     )
     await generate({ mode: 'contract', template: {} })
-    expect(read('src/handlers/posts.ts')).toBe(`import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract'
-
-const os = implement(contract)
+    expect(read('src/handlers/posts.ts')).toBe(`import { ORPCError } from '@orpc/server'
+import { os } from '..'
 
 export const getPosts = os.getPosts.use(auth).handler(async ({ input }) => {
   return []
@@ -2038,12 +2174,12 @@ describe('single-file output', () => {
       'api/contract/index.ts',
       'api/handlers/index.ts',
       'api/handlers/posts.ts',
+      'api/index.ts',
     ])
-    expect(read('src/api/handlers/posts.ts').split('\n').slice(0, 7)).toStrictEqual([
-      "import { implement, ORPCError } from '@orpc/server'",
-      "import { contract } from '../contract'",
-      '',
-      'const os = implement(contract)',
+    expect(read('src/api/index.ts').split('\n')[1]).toBe("import { contract } from './contract'")
+    expect(read('src/api/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
+      "import { ORPCError } from '@orpc/server'",
+      "import { os } from '..'",
       '',
       'export const getPosts = os.getPosts.handler(async ({ input }) => {',
       "  throw new ORPCError('NOT_IMPLEMENTED')",
@@ -2053,14 +2189,25 @@ describe('single-file output', () => {
 
   it('writes the handler stubs of a single file to src/handlers by default', async () => {
     await generate({ mode: 'contract', output: 'api.ts', template: {} })
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe(
-      "import { contract } from '../../api'",
-    )
+    expect(read('src/index.ts').split('\n')[1]).toBe("import { contract } from '../api'")
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
   })
 
-  it('imports a single file into the handler stubs under pathAlias', async () => {
+  it('imports a single file into src/index.ts under pathAlias', async () => {
     await generate({ mode: 'contract', output: 'src/api.ts', template: {}, pathAlias: '@/' })
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { contract } from '@/api'")
+    expect(read('src/index.ts').split('\n')[1]).toBe("import { contract } from '@/api'")
+  })
+
+  it('shares no implementer when the single file is src/index.ts: each stub has its own', async () => {
+    await generate({ mode: 'contract', output: 'src/index.ts', template: {} })
+    expect(read('src/index.ts').split('\n').at(-2)).toBe('} as const')
+    expect(read('src/handlers/posts.ts').split('\n').slice(0, 5)).toStrictEqual([
+      "import { implement, ORPCError } from '@orpc/server'",
+      "import { contract } from '..'",
+      '',
+      'const os = implement(contract)',
+      '',
+    ])
   })
 
   it('writes the schemas and server procedures into the .ts file', async () => {
@@ -2607,7 +2754,7 @@ components:
     ])
   })
 
-  it('writes the contract imports of the stubs and the client with it, under pathAlias', async () => {
+  it('writes the imports of the implementer, its stubs and the client with it, under pathAlias', async () => {
     await generate({
       mode: 'contract',
       importExtension: '.js',
@@ -2615,9 +2762,8 @@ components:
       template: {},
       client: { baseUrl: '/' },
     })
-    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe(
-      "import { contract } from '@/contract.js'",
-    )
+    expect(read('src/index.ts').split('\n')[1]).toBe("import { contract } from '@/contract.js'")
+    expect(read('src/handlers/posts.ts').split('\n')[1]).toBe("import { os } from '../index.js'")
     expect(read('src/handlers/index.ts')).toBe("export * from './posts.js'\n")
     expect(read('src/lib/client.ts').split('\n')[4]).toBe(
       "import { contract } from '@/contract.js'",
@@ -2750,13 +2896,14 @@ describe('failures', () => {
     expect(fs.existsSync('src')).toBe(false)
   })
 
-  it('writes the handler stubs of a contract into another package: they import the contract alone', async () => {
+  it('writes the handler stubs of a contract into another package: their implementer imports the contract alone', async () => {
     fs.mkdirSync('packages/api', { recursive: true })
     fs.writeFileSync('packages/api/package.json', '{"name":"@packages/api"}')
     await generate({ mode: 'contract', template: { output: 'packages/api/src' } })
-    expect(read('packages/api/src/posts.ts').split('\n')[1]).toBe(
-      "import { contract } from '../../../src/contract'",
+    expect(read('packages/api/index.ts').split('\n')[1]).toBe(
+      "import { contract } from '../../src/contract'",
     )
+    expect(read('packages/api/src/posts.ts').split('\n')[1]).toBe("import { os } from '..'")
   })
 
   it('fails with ClientImportError when the client is in another package without client.import', async () => {

@@ -564,6 +564,10 @@ function statementText(code: string, statements: Program['body'], index: number)
  * Procedures the spec no longer has are dropped; new ones arrive as stubs. `managed` lists
  * the project modules whose imports the generator owns: of a module it owns, only the
  * specifiers the merged code reads are kept, and an import of any other module as it was.
+ * `retired` lists statements the generator wrote before and writes no more (a template's
+ * `const os = implement(contract)` once its stubs import `os`): one the existing file holds
+ * as it was written goes, as a statement the generator writes now would; one the user
+ * changed is theirs.
  *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
@@ -573,6 +577,7 @@ export function mergeProcedureFile(
   existing: string,
   generated: string,
   managed: ReadonlySet<string> = new Set(),
+  retired: readonly string[] = [],
 ) {
   const existingFile = parse(existing)
   if (existingFile.errors.length > 0) return existing
@@ -599,7 +604,10 @@ export function mergeProcedureFile(
   const preamble = generatedFile.program.body.filter(
     (statement) => statement.type !== 'ImportDeclaration' && procedureOf(statement) === undefined,
   )
-  const preambleKeys = new Set(preamble.map((statement) => statementKey(generatedFile, statement)))
+  const preambleKeys = new Set([
+    ...preamble.map((statement) => statementKey(generatedFile, statement)),
+    ...retired.map(keyOf),
+  ])
   const matched = new Set([...matches.values()].map((procedure) => procedure.statement))
   // A procedure of the existing file: one the document still has, or a chain that ends in
   // a handler, of a procedure it no longer has. Either is the generator's to write.
@@ -681,6 +689,29 @@ export function mergeProcedureFile(
   )
   const imports = mergeImports(existingFile, generatedFile, owned, wanted)
   return `${[imports, ...parts].filter((part) => part !== '').join('\n\n')}\n`
+}
+
+/**
+ * The names a module exports a value under (`export const os = …`, `export { os }`,
+ * `export { os } from './orpc'`); `undefined` for a module that does not parse. What
+ * `export *` brings is not known without the module it names, and is left out.
+ */
+export function exportedNames(code: string): ReadonlySet<string> | undefined {
+  const source = parse(code)
+  if (source.errors.length > 0) return undefined
+  return new Set(
+    source.program.body.flatMap((statement) => {
+      if (statement.type !== 'ExportNamedDeclaration' || statement.exportKind === 'type') {
+        return []
+      }
+      if (statement.declaration !== null) return declaredNames(statement)
+      return statement.specifiers.flatMap((specifier) => {
+        if (specifier.exportKind === 'type') return []
+        const { exported } = specifier
+        return [exported.type === 'Literal' ? exported.value : exported.name]
+      })
+    }),
+  )
 }
 
 /** The procedures a handler file exports, by name; `undefined` for a file that does not parse. */
@@ -906,18 +937,21 @@ type CarriedImport = {
 /**
  * What the names `text` reads need to keep what they are, `text` going from a file that binds
  * them as `source` does to one that binds them as `target` does. A statement of the first file
- * needs nothing when the second has no such name: the second failing to compile shows it.
+ * needs nothing when the second has no such name: the second failing to compile shows it, and
+ * neither does one whose key is in `retired`, the generator's own that the second replaces.
  */
 function needsOf(
   text: string,
   source: ReadonlyMap<string, Binding>,
   target: ReadonlyMap<string, Binding>,
+  retired: ReadonlySet<string>,
 ) {
   const { program } = parseSource(text)
   return [...identifierNames(text)].flatMap((name): readonly Need[] => {
     const from = source.get(name)
     const to = target.get(name)
     if (from === undefined || (to !== undefined && isSameBinding(from, to))) return []
+    if (from.kind === 'statement' && retired.has(from.key)) return []
     const reads = readsOf(program, name)
     // A key or a member of that name reads nothing.
     if (reads?.length === 0) return []
@@ -952,12 +986,15 @@ function aliasedImport(binding: ImportBinding, local: string, code: string) {
  * its reads are renamed. A procedure whose names cannot be kept so (a statement of
  * `existingCode` reads, or one the carried code declares itself) is not carried, and is
  * named in `conflicts`, with the name, for the run to stop on before it writes a file.
- * `carried` names the procedures of `existingCode` that were, by their name there.
+ * `carried` names the procedures of `existingCode` that were, by their name there. A name
+ * `existingCode` binds by a statement in `retired` (see {@link mergeProcedureFile}) is the one
+ * `code` binds in its place.
  */
 export function mergeProcedureBodies(
   existingCode: string,
   code: string,
   managed: ReadonlySet<string> = new Set(),
+  retired: readonly string[] = [],
 ): {
   readonly code: string
   readonly conflicts: readonly string[]
@@ -988,7 +1025,7 @@ export function mergeProcedureBodies(
       return []
     }
     const merged = mergeChain(file, procedure, custom)
-    const needs = needsOf(merged, sourceBindings, targetBindings)
+    const needs = needsOf(merged, sourceBindings, targetBindings, new Set(retired.map(keyOf)))
     const imports = needs.flatMap((need): readonly CarriedImport[] => {
       if (need.binding === undefined) return []
       if (need.reads.length === 0) return [{ binding: need.binding, local: need.name, reads: [] }]
@@ -1146,9 +1183,14 @@ function pruneImports(source: Source, managed: ReadonlySet<string>) {
   }, source.code)
 }
 
-/** A statement as it reads whatever its formatting: its text without whitespace and `;`. */
+/** Code as it reads whatever its formatting: its text without whitespace and `;`. */
+function keyOf(text: string) {
+  return text.replaceAll(/[\s;]/gu, '')
+}
+
+/** A statement as it reads whatever its formatting (see {@link keyOf}). */
 function statementKey(source: Source, statement: Program['body'][number]) {
-  return textOf(source.code, statement).replaceAll(/[\s;]/gu, '')
+  return keyOf(textOf(source.code, statement))
 }
 
 function isSameCustomization(a: Customization, b: Customization) {
@@ -1168,7 +1210,8 @@ function isSameCustomization(a: Customization, b: Customization) {
 /**
  * Whether nothing of `existingCode` is lost once it is deleted: it parses, it holds nothing
  * but imports, procedures and what the generator writes beside them in `codes`
- * (`const os = implement(contract)`), and what the user wrote for each procedure is in one
+ * (`const os = implement(contract)`) or wrote before (`retired`, see
+ * {@link mergeProcedureFile}), and what the user wrote for each procedure is in one
  * of `codes` (carried there by {@link mergeProcedureBodies}, which names them in
  * `carried`: one whose reads it renamed reads otherwise there). A stub is no one's code. Any
  * other statement (a helper, a constant) is the user's and cannot be carried, and neither
@@ -1178,6 +1221,7 @@ export function isCarriedWhole(
   existingCode: string,
   codes: readonly string[],
   carried: ReadonlySet<string> = new Set(),
+  retired: readonly string[] = [],
 ) {
   const existingFile = parse(existingCode)
   if (existingFile.errors.length > 0) return false
@@ -1196,8 +1240,8 @@ export function isCarriedWhole(
       })
     }),
   )
-  const generated = new Set(
-    files.flatMap((file) =>
+  const generated = new Set([
+    ...files.flatMap((file) =>
       file.program.body
         .filter(
           (statement) =>
@@ -1205,7 +1249,8 @@ export function isCarriedWhole(
         )
         .map((statement) => statementKey(file, statement)),
     ),
-  )
+    ...retired.map(keyOf),
+  ])
   return existingFile.program.body.every((statement) => {
     if (statement.type === 'ImportDeclaration') return true
     if (generated.has(statementKey(existingFile, statement))) return true

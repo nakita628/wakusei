@@ -118,12 +118,14 @@ export function resolveHandlerFiles(
  * what was not carried: one that does not parse, one with a statement that is no procedure,
  * and one whose procedure the file of the group implements otherwise or could not take
  * because it does not parse (its merge keeps it as it is until it parses again). Every other
- * file no group takes is deleted.
+ * file no group takes is deleted. `retired` lists the statements the generator wrote before
+ * and writes no more (see `mergeProcedureFile`).
  */
 export function carryMovedProcedures(
   files: HandlerFiles,
   merged: ReadonlyMap<string, string>,
   managed: ReadonlySet<string>,
+  retired: readonly string[] = [],
 ) {
   const claimed = new Set(files.fileOf.values())
   const namesOf = new Map(
@@ -144,7 +146,7 @@ export function carryMovedProcedures(
       if (file === own || !holds(file, group)) continue
       steps.push({
         file,
-        result: mergeProcedureBodies(source, steps.at(-1)?.result.code ?? code, managed),
+        result: mergeProcedureBodies(source, steps.at(-1)?.result.code ?? code, managed, retired),
       })
     }
     return {
@@ -176,6 +178,7 @@ export function carryMovedProcedures(
           code,
           [...codes.values()],
           new Set((movedOut.get(file) ?? []).map((entry) => entry.name)),
+          retired,
         ),
     )
     .map(([file]) => file)

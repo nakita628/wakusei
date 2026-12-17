@@ -1,7 +1,5 @@
-import { implement, ORPCError } from '@orpc/server'
-import { contract } from '../contract'
-
-const os = implement(contract)
+import { ORPCError } from '@orpc/server'
+import { os } from '..'
 
 function findUser(id: string) {
   if (id === 'missing') throw new ORPCError('NOT_FOUND')

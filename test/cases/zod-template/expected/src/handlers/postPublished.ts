@@ -1,7 +1,4 @@
-import { implement } from '@orpc/server'
-import { contract } from '../contract'
-
-const os = implement(contract)
+import { os } from '..'
 
 export const postPostPublished = os.postPostPublished.handler(async ({ input }) => {
   return undefined

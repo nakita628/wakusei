@@ -504,13 +504,14 @@ const ConfigSchema = Schema.Union([
           DirectorySchema.annotate({
             title: 'Handler directory',
             description:
-              'Directory for `implement(contract)` stubs. Defaults to `src/handlers` when omitted.',
+              'Directory for the handler stubs of the contract. Defaults to `src/handlers` when omitted. They import `os` from the `index.ts` beside it (`src/index.ts`).',
             examples: ['src/handlers'],
           }),
         ),
       }).annotate({
         title: 'Contract template',
-        description: 'Opt into `implement(contract)` stubs. Rejected in server mode.',
+        description:
+          'Opt into handler stubs implementing the contract. They start from the `os` the `index.ts` beside their directory exports, which is written as `export const os = implement(contract)` when there is no such file and is yours from then on; one that exports no `os` gives each handler file its own. Rejected in server mode.',
       }),
     ),
     client: Schema.optionalKey(ClientSchema),

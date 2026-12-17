@@ -130,6 +130,78 @@ export const getOrpc = os
 export * from './orpc'
 ```
 
+### Template
+
+In contract mode, `template` adds handler stubs implementing the contract, one file per resource, and `src/index.ts` beside their directory, which holds the implementer they start from:
+
+```ts
+// wakusei.config.ts
+import { defineConfig } from 'wakusei'
+
+export default defineConfig({ input: 'openapi.yaml', mode: 'contract', template: {} })
+```
+
+output (beside `src/contract.ts`):
+
+```ts
+// src/index.ts
+import { implement } from '@orpc/server'
+
+import { contract } from './contract'
+
+// The handler files import `os` from this module: load them here with `import()`, as a
+// static import would run them before `os` is defined.
+export const os = implement(contract)
+```
+
+```ts
+// src/handlers/orpc.ts
+import { ORPCError } from '@orpc/server'
+
+import { os } from '..'
+
+export const getOrpc = os.getOrpc.handler(async () => {
+  throw new ORPCError('NOT_IMPLEMENTED')
+})
+```
+
+```ts
+// src/handlers/index.ts
+export * from './orpc'
+```
+
+`src/index.ts` is written only when there is no such file, and from then on it is yours: write your own code beside `os`, such as a context (`implement(contract).$context<Context>()`), middleware or the server, and a run leaves the file as it is. The handler files import `os` from it as long as it exports one, a re-export included. One that exports no `os`, or does not parse, is left as it is too, and each handler file then has its own `const os = implement(contract)`, as before `src/index.ts` was written; export `os` from it to share one. A handler file that has the generator's own `const os = implement(contract)` imports the shared `os` once there is one. One whose `os` you changed (`.$context<Context>()`) keeps it. The file is the `index.ts` of the directory above `template.output`. It is written only inside `output` (the working directory for a single-file `output`), so stubs written to that directory itself have their own `os`.
+
+The handler files import `os` from `src/index.ts`, so a server written there loads them with `import()` once `os` is defined. With a static `import * as handlers from './handlers'`, they would run first, and the server would stop at startup with `ReferenceError: Cannot access 'os' before initialization`, which the type check does not catch. An `await import()` at the top level of the module waits for the module itself and never ends.
+
+```ts
+// src/index.ts
+import { createServer } from 'node:http'
+
+import { OpenAPIHandler } from '@orpc/openapi/node'
+import { implement } from '@orpc/server'
+
+import { contract } from './contract'
+
+// The handler files import `os` from this module: load them here with `import()`, as a
+// static import would run them before `os` is defined.
+export const os = implement(contract)
+
+// The server starts when this file is run, not when a handler file imports it.
+if (import.meta.main) {
+  import('./handlers').then((handlers) => {
+    const handler = new OpenAPIHandler(os.router(handlers))
+
+    createServer(async (req, res) => {
+      const { matched } = await handler.handle(req, res)
+      if (!matched) res.writeHead(404).end()
+    }).listen(3000, () => console.log('http://localhost:3000'))
+  })
+}
+```
+
+`os.router(handlers)` checks the handlers against the contract. `import.meta.main`, true only in the module the process was started with, keeps the server from starting when a test imports a handler file, which runs this module. Node.js has it from 22.18 and 24.2, and so do Bun and Deno.
+
 ### Operations
 
 Each operation of the document is a procedure, named after its method and path (`getFilesId`), in both modes. Its route keeps the document's `operationId`, so a document generated back from the router with oRPC's `OpenAPIGenerator` names the operation as the source does. A `head` operation is routed as `HEAD`: with oRPC's [HEAD Method Plugin](https://orpc.dev/docs/plugins/head-method), which answers HEAD with the GET procedure of the path, it takes precedence over that. An oRPC route cannot declare OPTIONS or TRACE, so those operations are left out, and the run names each one after what it generated:
@@ -365,8 +437,8 @@ Re-running after updating your OpenAPI spec is safe — your hand-written code i
 - `.use()`, `.errors()` and any other call the generator does not write — kept as written in their original positions, each before the generated call it stood before (or the next one, when the document takes that call away: an `.output()` whose response lost its schema)
 - Handlers — your implementation is kept, whether it is a block, an expression (`async () => readPosts()`) or a function of your own (`.handler(listPosts)`)
 - `.callable()` / `.actionable()` — post-handler modifiers are preserved. In oRPC 2 they exist once `import '@orpc/server/extensions/callable'` or `import '@orpc/next/extensions/actionable'` has run: [oRPC asks](https://orpc.dev/docs/client/server-side) for the callable one in a module that always runs during initialization, such as the file of your base builder. A handler file that holds such an import keeps it, as below
-- Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins. A template's `const os = implement(contract)` is left out once no procedure starts from `os`
-- Imports — an import of a module the generator does not write is kept as it is. Of an import of one it does (`@orpc/*`, `zod`, `valibot`, `arktype`, the schemas, the contract), the generated specifiers are written again, and the ones you added (`ORPCError` beside `os`) are kept while your code still reads them; a side-effect import (`import '@orpc/server/extensions/callable'`) is kept as it is
+- Helpers — every other top-level statement (a function, a constant, a type, a template's own `const os = implement(contract).$context<Context>()`) is kept with its comments and in its place: above the procedures, before the procedure it stood before, or after them all. A statement the generator writes too comes back as generated, unless your code declares a name it declares (`const os`): yours wins. A template's `const os = implement(contract)`, as the generator wrote it, is left out once no procedure starts from `os`, and once the handler files import `os` from `src/index.ts` ([Template](#template))
+- Imports — an import of a module the generator does not write is kept as it is. Of an import of one it does (`@orpc/*`, `zod`, `valibot`, `arktype`, the schemas, the contract, the `src/index.ts` a template's `os` is imported from), the generated specifiers are written again, and the ones you added (`ORPCError` beside `os`) are kept while your code still reads them; a side-effect import (`import '@orpc/server/extensions/callable'`) is kept as it is
 
 New routes are added as stubs. A stub takes `({ input })` when the operation has an input, and nothing when it has none, and throws `ORPCError('NOT_IMPLEMENTED')`: it type-checks whatever the output, and a request to it answers 501 until you write the handler. A stub written by an earlier version (an empty block) is a stub too, and is written again as one that throws. A handler that takes what a stub takes (`async () =>` or `async ({ input }) =>`) has that argument written again on every run, so it follows the document; any other argument, such as `async ({ input, context }) =>`, is yours and is kept as you wrote it. Deleted routes are removed, and a handler file no route maps to any more is deleted.
 
@@ -374,13 +446,13 @@ Each handler file is named after the first segment of its paths in kebab-case: `
 
 ## Full Config Reference
 
-`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into `implement(contract)` stubs and `client` into a typed client (both rejected in server mode). With a `.ts` file as `output`, both still apply: `template.output` (default `src/handlers`) and `client.output` are taken from the working directory, and the stubs import the contract from that file. Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
+`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into handler stubs implementing it ([Template](#template)) and `client` into a typed client (both rejected in server mode). With a `.ts` file as `output`, both still apply: `template.output` (default `src/handlers`) and `client.output` are taken from the working directory, and the contract is imported from that file. Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
 
 `pathAlias`, `prefix` and `package` are checked here because they are spliced into the generated code verbatim: a quote, a backslash or whitespace would close a `'...'` literal early.
 
-A generated file imports the schemas relatively, under `pathAlias` when they are written inside `<output>/src`, and by `package` when they are written into another package — the directory of the nearest `package.json` above an output is its package. A file that would import them from another package without one fails the run and names the field to set. The handler stubs of a contract import it the same way, relatively or under `pathAlias`. Once `pathAlias` is set, a handler file written before it has its relative import of the schemas or the contract rewritten under it.
+A generated file imports the schemas relatively, under `pathAlias` when they are written inside `<output>/src`, and by `package` when they are written into another package — the directory of the nearest `package.json` above an output is its package. A file that would import them from another package without one fails the run and names the field to set. The `src/index.ts` of a template imports the contract the same way, relatively or under `pathAlias`, and so do handler stubs that have their own `os`; the others import `os` relatively (`..`). Once `pathAlias` is set, a handler file written before it has its relative import of the schemas or the contract rewritten under it.
 
-These imports, and the barrels, have no extension (`../components`, `export * from './posts'`), as bundlers read them. A project on `module: "NodeNext"`, or one that runs its TypeScript with Node's type stripping, sets `importExtension`. With `'.js'`, a module is imported by its filename with that extension (`./posts.js`), and a directory by its `index.js` (`../components/index.js`); `'.ts'` suits `rewriteRelativeImportExtensions` or `allowImportingTsExtensions`. An import under `pathAlias` takes it too, and one by `package` does not. Setting it, or changing it, rewrites those imports of the handler files written before, as `pathAlias` does.
+These imports, and the barrels, have no extension (`../components`, `export * from './posts'`), as bundlers read them. A project on `module: "NodeNext"`, or one that runs its TypeScript with Node's type stripping, sets `importExtension`. With `'.js'`, a module is imported by its filename with that extension (`./posts.js`), and a directory by its `index.js` (`../components/index.js`); `'.ts'` suits `rewriteRelativeImportExtensions` or `allowImportingTsExtensions`. An import under `pathAlias` takes it too, and one by `package` does not. Setting it, or changing it, rewrites those imports of the handler files written before, as `pathAlias` does, but not those of a template's `src/index.ts`, which is yours once written.
 
 ```ts
 // wakusei.config.ts
@@ -403,7 +475,8 @@ export default defineConfig({
   // Validation library: 'zod' | 'valibot' | 'arktype' (default 'zod')
   schema: 'zod',
 
-  // Contract mode only: implement(contract) stubs (default directory src/handlers)
+  // Contract mode only: handler stubs (default directory src/handlers), and the index.ts
+  // above them, which exports the implementer they import (written once, then yours)
   template: { output: 'src/handlers' },
 
   // Contract mode only: a typed client of the contract over OpenAPILink

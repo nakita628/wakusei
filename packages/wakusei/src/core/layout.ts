@@ -297,7 +297,7 @@ export function makeRelativeSpecifier(fromDir: string, file: string, extension?:
 }
 
 /** Whether `file` sits under `dir`. */
-function isInside(dir: string, file: string) {
+export function isInside(dir: string, file: string) {
   const rel = path.relative(dir, file)
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
@@ -361,6 +361,16 @@ export function makeLocalSpecifier(
 
 /** The import extensions a module written before may spell its imports with. */
 const IMPORT_EXTENSIONS = [undefined, '.js', '.ts'] as const
+
+/**
+ * The relative specifiers a module in `fromDir` may import `file` with: with each import
+ * extension, and with none (see {@link makeRelativeSpecifier}).
+ */
+export function makeRelativeSpecifiers(fromDir: string, file: string): ReadonlySet<string> {
+  return new Set(
+    IMPORT_EXTENSIONS.map((extension) => makeRelativeSpecifier(fromDir, file, extension)),
+  )
+}
 
 /**
  * The specifiers a module in `fromDir` may import `file` of the same package with: the one

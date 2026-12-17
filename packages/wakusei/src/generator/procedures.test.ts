@@ -2,7 +2,12 @@ import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { makeOperations } from '../helper/operations.js'
-import { makeContract, makeContractImplementations, makeServerProcedures } from './procedures.js'
+import {
+  makeContract,
+  makeContractImplementations,
+  makeImplementerModule,
+  makeServerProcedures,
+} from './procedures.js'
 
 const schemas = {
   Tag: { type: 'string' },
@@ -1038,6 +1043,20 @@ describe('makeContractImplementations', () => {
   it('implements the contract with one stub per procedure, which takes `input` only when there is one', () => {
     expect(makeContractImplementations(operations.slice(0, 2), context)).toBe(
       "const os=implement(contract)\n\nexport const get=os.get.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\nexport const patchUsersId=os.patchUsersId.handler(async({input})=>{throw new ORPCError('NOT_IMPLEMENTED')})",
+    )
+  })
+
+  it('starts the stubs from the os they import when they share one', () => {
+    expect(makeContractImplementations(operations.slice(0, 1), context, true)).toBe(
+      "export const get=os.get.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})",
+    )
+  })
+})
+
+describe('makeImplementerModule', () => {
+  it('exports the implementer of the contract, saying how the handler files are loaded there', () => {
+    expect(makeImplementerModule()).toBe(
+      '// The handler files import `os` from this module: load them here with `import()`, as a\n// static import would run them before `os` is defined.\nexport const os=implement(contract)',
     )
   })
 })

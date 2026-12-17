@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  exportedNames,
   isCarriedWhole,
   mergeProcedureBodies,
   mergeProcedureFile,
@@ -959,6 +960,50 @@ ${procedure('getUsersMyProfile2', '/v2/users/my_profile', 'return readB()')}
   })
 })
 
+describe('mergeProcedureFile with retired statements', () => {
+  const generated =
+    "import {ORPCError} from '@orpc/server'\nimport {os} from '..'\n\nexport const getA=os.getA.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\n"
+  const retired = ['const os=implement(contract)']
+
+  it('drops a statement the generator wrote before, and the imports only it read', () => {
+    const existing =
+      "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract);\n\nexport const getA = os.getA.handler(async () => {\n  return 'a'\n})\n"
+    expect(mergeProcedureFile(existing, generated, new Set(['../contract', '..']), retired)).toBe(
+      "import {os} from '..'\n\nexport const getA=os.getA.handler(async()=>{\n  return 'a'\n})\n",
+    )
+  })
+
+  it('keeps one the user changed, which then declares the os the procedures start from', () => {
+    const existing =
+      "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract).$context<{ user: string }>()\n\nexport const getA = os.getA.handler(async () => {\n  return 'a'\n})\n"
+    expect(mergeProcedureFile(existing, generated, new Set(['../contract', '..']), retired)).toBe(
+      "import {implement} from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract).$context<{ user: string }>()\n\nexport const getA=os.getA.handler(async()=>{\n  return 'a'\n})\n",
+    )
+  })
+})
+
+describe('exportedNames', () => {
+  it('reads the values a module exports, declared, listed or re-exported', () => {
+    expect(
+      exportedNames(
+        "export const os = implement(contract)\nexport function serve() {}\nconst a = 1\nexport { a as b, a as 'c' }\nexport { d } from './d'\n",
+      ),
+    ).toStrictEqual(new Set(['os', 'serve', 'b', 'c', 'd']))
+  })
+
+  it('leaves out types and what export * brings', () => {
+    expect(
+      exportedNames(
+        "export type os = string\nexport type { e } from './e'\nexport { type f } from './f'\nexport * from './g'\n",
+      ),
+    ).toStrictEqual(new Set())
+  })
+
+  it('is undefined for a module that does not parse', () => {
+    expect(exportedNames('export const os =\n')).toBeUndefined()
+  })
+})
+
 describe('procedureNames', () => {
   it('answers the exported consts of a file', () => {
     expect(
@@ -1191,6 +1236,32 @@ export const getC=os.route({method:'GET',path:'/c'}).handler(async()=>{return fo
   })
 })
 
+describe('mergeProcedureBodies with retired statements', () => {
+  it('carries a handler that read the os of a statement retired into a file that imports os', () => {
+    const existing =
+      "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract)\n\nexport const getA = os.getA.handler(async () => 'a')\n"
+    const code =
+      "import {ORPCError} from '@orpc/server'\nimport {os} from '..'\n\nexport const getA=os.getA.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\n"
+    expect(
+      mergeProcedureBodies(existing, code, new Set(['..']), ['const os=implement(contract)']),
+    ).toStrictEqual({
+      code: "import {os} from '..'\n\nexport const getA=os.getA.handler(async()=>'a')\n",
+      conflicts: [],
+      carried: ['getA'],
+    })
+  })
+
+  it('does not carry it without them: the os it read is not the one the file imports', () => {
+    const existing =
+      "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract)\n\nexport const getA = os.getA.handler(async () => 'a')\n"
+    const code =
+      "import {ORPCError} from '@orpc/server'\nimport {os} from '..'\n\nexport const getA=os.getA.handler(async()=>{throw new ORPCError('NOT_IMPLEMENTED')})\n"
+    expect(mergeProcedureBodies(existing, code, new Set(['..'])).conflicts).toStrictEqual([
+      'getA reads os',
+    ])
+  })
+})
+
 describe('isCarriedWhole', () => {
   const CODES = [
     "import {implement} from '@orpc/server'\nconst os=implement(contract)\nexport const getA=os.getA.use(auth).handler(async({input})=>{return 'a'}).callable()\n",
@@ -1204,6 +1275,14 @@ describe('isCarriedWhole', () => {
         CODES,
       ),
     ).toBe(true)
+  })
+
+  it('takes a statement retired for what the generator writes', () => {
+    const existing =
+      "import { implement } from '@orpc/server'\n\nconst os = implement(contract)\n\nexport const getB = os.getB.handler(async () => {})\n"
+    const codes = ["import {os} from '..'\nexport const getB=os.getB.handler(async({input})=>{})\n"]
+    expect(isCarriedWhole(existing, codes)).toBe(false)
+    expect(isCarriedWhole(existing, codes, new Set(), ['const os=implement(contract)'])).toBe(true)
   })
 
   it('finds an implementation by its route when the name moved', () => {
