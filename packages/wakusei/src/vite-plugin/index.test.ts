@@ -72,6 +72,20 @@ function createMockServer(config: unknown) {
 
 const base = { input: 'openapi.yaml', mode: 'server', output: '.' }
 
+/** The config of `base` with its schemas split into `output`. */
+function split(output: string) {
+  return { ...base, components: { schemas: { output, split: true } } }
+}
+
+/** The files under `dir`, as paths relative to it, in order. */
+function listFiles(dir: string) {
+  return fs
+    .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((entry) => fs.statSync(path.join(dir, entry)).isFile())
+    .map((entry) => entry.replaceAll('\\', '/'))
+    .toSorted()
+}
+
 /**
  * Waits for the plugin's background work. A real generation can take seconds when the suite
  * runs in parallel on a busy machine, and `vi.waitFor` gives up after one second by default.
@@ -275,51 +289,80 @@ export const getPosts = os.meta(openapi({ method: 'GET', path: '/posts' })).hand
 `)
   })
 
-  it('empties the split schemas directory before regenerating it', async () => {
+  it('keeps the files it did not write in a split directory, and removes the module of a schema the spec dropped', async () => {
     const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
-    fs.mkdirSync('src/schemas', { recursive: true })
-    fs.writeFileSync('src/schemas/removed.ts', 'export const RemovedSchema = 1\n')
+    fs.mkdirSync('src/schemas/extra', { recursive: true })
+    fs.writeFileSync('src/schemas/custom-refinements.ts', 'export const refine = 1\n')
+    fs.writeFileSync('src/schemas/extra/keep.ts', 'export const keep = 1\n')
     const plugin = wakuseiVite()
-    const { server, sentMessages } = createMockServer({
+    const { server, sentMessages, watcherCallbacks } = createMockServer({
       ...base,
       components: { schemas: { output: 'src/schemas', split: true } },
     })
     plugin.configureServer(server)
-
     await eventually(() => {
       expect(sentMessages).toHaveLength(1)
     })
-    expect(fs.readdirSync('src/schemas').toSorted()).toStrictEqual([
+    expect(listFiles('src/schemas')).toStrictEqual([
+      'custom-refinements.ts',
       'draft.ts',
+      'extra/keep.ts',
       'index.ts',
       'post.ts',
     ])
-    expect(log.mock.calls[1]).toStrictEqual(['🧹 schemas: cleaned 1 files'])
+
+    fs.writeFileSync('openapi.yaml', SPEC.replace('Draft:', 'Note:'))
+    for (const onChange of watcherCallbacks) onChange('change', path.resolve('openapi.yaml'))
+    await eventually(() => {
+      expect(sentMessages).toHaveLength(2)
+    })
+
+    expect(listFiles('src/schemas')).toStrictEqual([
+      'custom-refinements.ts',
+      'extra/keep.ts',
+      'index.ts',
+      'note.ts',
+      'post.ts',
+    ])
+    expect(log.mock.calls).toStrictEqual([
+      ['🪐 wakusei'],
+      ['✅ wakusei: generated successfully'],
+      ['🪐 wakusei'],
+      ['✅ wakusei: generated successfully'],
+    ])
   })
 
-  it('empties a split kind directory before regenerating it', async () => {
+  it('removes only the files it wrote from a split directory the edited config moves away from', async () => {
     const log = vi.spyOn(console, 'log').mockReturnValue(undefined)
-    fs.writeFileSync(
-      'openapi.yaml',
-      `${SPEC}
-  responses:
-    NotFound: { description: Not Found }
-`,
-    )
-    fs.mkdirSync('src/responses', { recursive: true })
-    fs.writeFileSync('src/responses/removed.ts', 'export const RemovedResponse = {}\n')
+    fs.mkdirSync('src/models/extra', { recursive: true })
+    fs.writeFileSync('src/models/custom-refinements.ts', 'export const refine = 1\n')
+    fs.writeFileSync('src/models/extra/keep.ts', 'export const keep = 1\n')
     const plugin = wakuseiVite()
-    const { server, sentMessages } = createMockServer({
-      ...base,
-      components: { responses: { output: 'src/responses', split: true } },
-    })
+    const { server, sentMessages, watcherCallbacks, state } = createMockServer(split('src/models'))
     plugin.configureServer(server)
-
     await eventually(() => {
       expect(sentMessages).toHaveLength(1)
     })
-    expect(fs.readdirSync('src/responses').toSorted()).toStrictEqual(['index.ts', 'notFound.ts'])
-    expect(log.mock.calls[1]).toStrictEqual(['🧹 responses: cleaned 1 files'])
+
+    state.config = split('src/schemas')
+    for (const onChange of watcherCallbacks) onChange('change', path.resolve('wakusei.config.ts'))
+    await eventually(() => {
+      expect(sentMessages).toHaveLength(2)
+    })
+    expect(listFiles('src/models')).toStrictEqual(['custom-refinements.ts', 'extra/keep.ts'])
+    expect(listFiles('src/schemas')).toStrictEqual(['draft.ts', 'index.ts', 'post.ts'])
+
+    // A directory that held only what the plugin wrote goes with it.
+    state.config = split('src/models')
+    for (const onChange of watcherCallbacks) onChange('change', path.resolve('wakusei.config.ts'))
+    await eventually(() => {
+      expect(sentMessages).toHaveLength(3)
+    })
+    expect(fs.existsSync('src/schemas')).toBe(false)
+    expect(log.mock.calls.filter(([line]) => String(line).startsWith('🧹'))).toStrictEqual([
+      [`🧹 cleanup: ${path.resolve('src/models')}`],
+      [`🧹 cleanup: ${path.resolve('src/schemas')}`],
+    ])
   })
 
   it('removes outputs the edited config no longer names', async () => {

@@ -6,6 +6,7 @@ import { Console, Effect, FileSystem, Result, Semaphore } from 'effect'
 
 import type { Config } from '../config/index.js'
 import { ConfigError, DEFAULT_CONFIG_FILE, isRemoteInput, parseConfig } from '../config/index.js'
+import { readGeneratedModules, removeStaleModules } from '../core/components.js'
 import { orpc } from '../core/index.js'
 import { resolveLayout } from '../core/layout.js'
 import { debounce } from '../utils/index.js'
@@ -73,35 +74,27 @@ function statOrNull(target: string) {
   })
 }
 
-/** Removes a path, answering whether it was removed. */
-function removeQuietly(target: string, recursive = false) {
+/** Removes a file, answering whether it was removed. */
+function removeQuietly(target: string) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    return yield* fs.remove(target, { recursive, force: true }).pipe(
+    return yield* fs.remove(target, { force: true }).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     )
   })
 }
 
-/** Deletes the `.ts` files directly inside a split component directory before it is regenerated. */
-function cleanupSplitDir(directory: string) {
+/**
+ * Removes the files an earlier run wrote in a split directory, then the directory when that
+ * leaves it empty (see {@link removeStaleModules}), answering whether it removed any. A file
+ * of the user's stays, and so does a directory under it.
+ */
+function removeGeneratedModules(directory: string) {
   return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const names = yield* fs
-      .readDirectory(directory)
-      .pipe(Effect.orElseSucceed((): readonly string[] => []))
-    const files = names
-      .filter((entry) => entry.endsWith('.ts'))
-      .map((entry) => path.join(directory, entry))
-    const infos = yield* Effect.all(files.map(statOrNull), { concurrency: 'unbounded' })
-    const removed = yield* Effect.all(
-      files.filter((_, index) => infos[index]?.type === 'File').map((file) => removeQuietly(file)),
-      { concurrency: 'unbounded' },
-    )
-    const count = removed.filter(Boolean).length
-    return count > 0 ? `🧹 ${path.basename(directory)}: cleaned ${String(count)} files` : undefined
-  })
+    const modules = yield* readGeneratedModules(directory)
+    return yield* removeStaleModules(directory, modules, new Set())
+  }).pipe(Effect.orElseSucceed(() => false))
 }
 
 /**
@@ -130,7 +123,7 @@ function cleanupStaleOutputs(previousConfig: Config, currentConfig: Config) {
     const removed = yield* Effect.all(
       stalePaths.map((stale, index) => {
         const type = infos[index]?.type
-        if (type === 'Directory') return removeQuietly(stale, true)
+        if (type === 'Directory') return removeGeneratedModules(stale)
         if (type === 'File' && stale.endsWith('.ts')) return removeQuietly(stale)
         return Effect.succeed(false)
       }),
@@ -141,32 +134,19 @@ function cleanupStaleOutputs(previousConfig: Config, currentConfig: Config) {
 }
 
 /**
- * Empties each split component directory so an entry the spec no longer names does not
- * survive, then runs the generator. Handler directories are not emptied: the handler
- * bodies in them survive only through the merge with the existing files. A failure is
- * reported as a log line rather than raised, so the dev server keeps running.
+ * Runs the generator, which removes the modules of entries the spec no longer names from the
+ * split component directories itself. A failure is reported as a log line rather than raised,
+ * so the dev server keeps running.
  */
 function runGeneration(config: Config) {
   return Effect.gen(function* () {
-    const layout = config.output.endsWith('.ts') ? undefined : resolveLayout(config)
-    const splitDirectories =
-      layout === undefined || layout.aggregate
-        ? []
-        : [
-            ...(layout.schemas.split ? [layout.schemas.file] : []),
-            ...layout.components.filter((target) => target.split).map((target) => target.file),
-          ]
-    const cleaned = yield* Effect.forEach(splitDirectories, cleanupSplitDir)
     const result = yield* Effect.result(orpc(config))
-    return [
-      ...cleaned.filter((line) => line !== undefined),
-      ...(Result.isSuccess(result)
-        ? [
-            '✅ wakusei: generated successfully',
-            ...result.success.warnings.map((warning) => `⚠️ wakusei: ${warning}`),
-          ]
-        : [`❌ wakusei: ${result.failure.message}`]),
-    ]
+    return Result.isSuccess(result)
+      ? [
+          '✅ wakusei: generated successfully',
+          ...result.success.warnings.map((warning) => `⚠️ wakusei: ${warning}`),
+        ]
+      : [`❌ wakusei: ${result.failure.message}`]
   })
 }
 
