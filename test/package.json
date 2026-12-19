@@ -16,14 +16,14 @@
     "@orpc/openapi": "2.0.0-beta.55",
     "@orpc/server": "2.0.0-beta.55",
     "@orpc/tanstack-query": "2.0.0-beta.55",
-    "@tanstack/query-core": "^5.108.7",
-    "@types/node": "^26.6.12",
+    "@tanstack/query-core": "5.108.8",
+    "@types/node": "26.6.12",
     "@typespec/http": "catalog:",
-    "arktype": "^3.0.6",
+    "arktype": "3.0.10",
     "typescript": "7.0.2",
-    "valibot": "^1.6.0",
-    "vite": "^8.4.2",
+    "valibot": "1.6.0",
+    "vite": "8.4.4",
     "wakusei": "workspace:^",
-    "zod": "^4.6.7"
+    "zod": "4.6.7"
   }
 }
