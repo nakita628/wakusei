@@ -252,10 +252,12 @@ function makeOperationInfos(
         return parameter === undefined ? [] : [parameter]
       })
     // An operation-level parameter overrides the Path Item's one with the same name and location.
+    // A header's name is the same in any case, as HTTP reads it (and oRPC's input names it in
+    // lower case): `x-region` of the operation overrides `X-Region` of the Path Item.
     const parameters = [
       ...new Map(
         [...resolve(pathItem.parameters), ...resolve(operation.parameters)].map(
-          (p) => [`${p.in}:${p.name}`, p] as const,
+          (p) => [`${p.in}:${p.in === 'header' ? p.name.toLowerCase() : p.name}`, p] as const,
         ),
       ).values(),
     ]
