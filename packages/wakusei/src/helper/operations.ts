@@ -292,24 +292,24 @@ function isPath(key: string): key is `/${string}` {
 }
 
 /**
- * Every Path Item, its `$ref` resolved, with the path it is served at: each path, then each
- * OAS 3.1 webhook as `/<name>`. A document that only has `webhooks` leaves `paths` out, and a
- * key of `paths` that starts with `x-` is a specification extension, whose value can be
- * anything, not a path.
+ * Every Path Item, its `$ref` resolved, with the path it is served at and where the document
+ * has it (`paths./orders`, `webhooks.orderShipped`): each path, then each OAS 3.1 webhook as
+ * `/<name>`. A document that only has `webhooks` leaves `paths` out, and a key of `paths` that
+ * starts with `x-` is a specification extension, whose value can be anything, not a path.
  */
 function makePathItems(openapi: OpenAPI) {
   const paths = openapi.paths ?? {}
-  const items: readonly (readonly [string, PathItem | Reference | undefined])[] = [
+  const items: readonly (readonly [string, string, PathItem | Reference | undefined])[] = [
     ...Object.keys(paths)
       .filter(isPath)
-      .map((path) => [path, paths[path]] as const),
+      .map((path) => [path, `paths.${path}`, paths[path]] as const),
     ...Object.entries(openapi.webhooks ?? {}).map(
-      ([name, pathItem]) => [`/${name}`, pathItem] as const,
+      ([name, pathItem]) => [`/${name}`, `webhooks.${name}`, pathItem] as const,
     ),
   ]
-  return items.flatMap(([path, raw]) => {
+  return items.flatMap(([path, source, raw]) => {
     const pathItem = resolveRef(raw, openapi.components?.pathItems)
-    return pathItem === undefined ? [] : [{ path, pathItem }]
+    return pathItem === undefined ? [] : [{ path, source, pathItem }]
   })
 }
 
@@ -331,6 +331,24 @@ export function makeSkippedOperations(openapi: OpenAPI) {
     SKIPPED_METHODS.filter((method) => pathItem[method] !== undefined).map(
       (method) => `${method.toUpperCase()} ${path}`,
     ),
+  )
+}
+
+/**
+ * The routes two operations share, which no server serves both of: oRPC routes a request to
+ * the first procedure of its method and path. Each is `POST /orders: paths./orders.post and
+ * webhooks.orders.post`, for the run to name. Keys of `paths` and of `webhooks` are unique, so
+ * this is a webhook served at the path of an operation of `paths` (`orders` beside `/orders`).
+ */
+export function makeSharedRoutes(openapi: OpenAPI) {
+  const routes = makePathItems(openapi).flatMap(({ path, source, pathItem }) =>
+    HTTP_METHODS.filter((method) => pathItem[method] !== undefined).map((method) => ({
+      route: `${method.toUpperCase()} ${path}`,
+      source: `${source}.${method}`,
+    })),
+  )
+  return [...Map.groupBy(routes, (entry) => entry.route)].flatMap(([route, entries]) =>
+    entries.length > 1 ? [`${route}: ${entries.map((entry) => entry.source).join(' and ')}`] : [],
   )
 }
 

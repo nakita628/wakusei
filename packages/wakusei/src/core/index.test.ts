@@ -10,7 +10,7 @@ import { parseConfig } from '../config/index.js'
 import { OpenAPIError } from '../openapi/index.js'
 import { ClientImportError } from './client.js'
 import { HandlerMergeError } from './handler-files.js'
-import { orpc } from './index.js'
+import { orpc, RouteConflictError } from './index.js'
 import { PackageError } from './packages.js'
 
 const SPEC = `
@@ -2553,6 +2553,25 @@ function spec(paths: readonly string[]) {
     .join('')}`
 }
 
+/** `POST /orders` and a webhook `orders` of `method`, each answered with no content. */
+function ordersSpec(method: string) {
+  return `openapi: 3.1.0\ninfo: { title: Orders, version: '1' }\npaths:\n  /orders:\n    post: { operationId: createOrder, responses: { '204': { description: created } } }\nwebhooks:\n  orders:\n    ${method}: { operationId: orderReceived, responses: { '204': { description: received } } }\n`
+}
+
+/**
+ * Writes the handler file `file` with its first stub logging `PATH` and its second `HOOK`, each
+ * body indented as a handler of its chain is (`indent`), and answers what it wrote.
+ */
+function implementTwo(file: string, indent: string) {
+  const body = (marker: string) =>
+    `.handler(async () => {\n${indent}  console.log('${marker}')\n${indent}})`
+  const implemented = read(file)
+    .replace('.handler(async () => {})', body('PATH'))
+    .replace('.handler(async () => {})', body('HOOK'))
+  fs.writeFileSync(file, implemented)
+  return implemented
+}
+
 describe('merge', () => {
   it('writes the stubs of an earlier version, which throw NOT_IMPLEMENTED, again as empty ones', async () => {
     await generate({})
@@ -2670,6 +2689,88 @@ export const deletePets = os
     expect(listFiles('src/handlers')).toStrictEqual(['index.ts', 'pets.ts'])
     expect(read('src/handlers/pets.ts')).toBe(implemented)
     expect(read('src/handlers/index.ts')).toBe(barrel)
+  })
+
+  describe('a webhook served at the path of an operation of paths', () => {
+    const ORDERS = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const postOrders = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/orders',
+      operationId: 'createOrder',
+      successStatus: 204,
+      successDescription: 'created',
+    }),
+  )
+  .handler(async () => {
+    console.log('PATH')
+  })
+
+export const getOrders = os
+  .meta(
+    openapi({
+      method: 'GET',
+      path: '/orders',
+      operationId: 'orderReceived',
+      successStatus: 204,
+      successDescription: 'received',
+    }),
+  )
+  .handler(async () => {
+    console.log('HOOK')
+  })
+`
+
+    it('keeps both handlers across regeneration when the methods differ', async () => {
+      fs.writeFileSync('orders.yaml', ordersSpec('get'))
+      await generate({ input: 'orders.yaml' })
+      expect(implementTwo('src/handlers/orders.ts', '  ')).toBe(ORDERS)
+      await generate({ input: 'orders.yaml' })
+      expect(read('src/handlers/orders.ts')).toBe(ORDERS)
+    })
+
+    it('stops server mode before it writes a file once the methods are one, naming both', async () => {
+      fs.writeFileSync('orders.yaml', ordersSpec('get'))
+      await generate({ input: 'orders.yaml' })
+      implementTwo('src/handlers/orders.ts', '  ')
+      const barrel = read('src/handlers/index.ts')
+      fs.writeFileSync('orders.yaml', ordersSpec('post'))
+      const parsed = await Effect.runPromise(
+        parseConfig({ input: 'orders.yaml', mode: 'server', output: '.' }),
+      )
+      const error = await Effect.runPromise(
+        Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+      )
+      expect(error).toStrictEqual(
+        new RouteConflictError({
+          message:
+            'cannot serve two operations at one method and path: oRPC routes each request to one procedure, and the handlers of the two could not be told apart; give the webhook another name in the document, or generate from one without it, then run again:\n  POST /orders: paths./orders.post and webhooks.orders.post',
+        }),
+      )
+      expect(listFiles('src')).toStrictEqual(['handlers/index.ts', 'handlers/orders.ts'])
+      expect(read('src/handlers/orders.ts')).toBe(ORDERS)
+      expect(read('src/handlers/index.ts')).toBe(barrel)
+    })
+
+    it('keeps both handlers of a contract, which are found by name', async () => {
+      fs.writeFileSync('orders.yaml', ordersSpec('post'))
+      await generate({ input: 'orders.yaml', mode: 'contract', template: {} })
+      implementTwo('src/handlers/orders.ts', '')
+      await generate({ input: 'orders.yaml', mode: 'contract', template: {} })
+      expect(read('src/handlers/orders.ts')).toBe(`import { os } from '..'
+
+export const postOrders = os.postOrders.handler(async () => {
+  console.log('PATH')
+})
+
+export const postOrders2 = os.postOrders2.handler(async () => {
+  console.log('HOOK')
+})
+`)
+    })
   })
 
   it('keeps the handler of the remaining path when the path that held its name is deleted', async () => {
