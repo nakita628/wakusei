@@ -3013,6 +3013,103 @@ export const contract = {
   })
 })
 
+describe('a Path Item with a $ref', () => {
+  const PETS = `openapi: 3.1.0
+info: { title: Pets, version: '1' }
+paths:
+  /pets:
+    get: { responses: { '204': { description: OK } } }
+    post: { responses: { '204': { description: OK } } }
+components:
+  pathItems:
+    Read:
+      get: { responses: { '204': { description: OK } } }
+`
+  /** `PETS` with the GET of `/pets` moved behind the `$ref` of `#/components/pathItems/Read`. */
+  const REFERRED = PETS.replace(
+    "    get: { responses: { '204': { description: OK } } }\n    post",
+    "    $ref: '#/components/pathItems/Read'\n    post",
+  )
+  const IMPLEMENTED = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+
+export const getPets = os
+  .meta(openapi({ method: 'GET', path: '/pets', successStatus: 204 }))
+  .handler(async () => {})
+
+export const postPets = os
+  .meta(openapi({ method: 'POST', path: '/pets', successStatus: 204 }))
+  .handler(async () => {
+    console.log('POST-KEEP')
+  })
+`
+
+  it('keeps the handler of the method beside the $ref when GET moves behind it', async () => {
+    fs.writeFileSync('pets.yaml', PETS)
+    await generate({ input: 'pets.yaml' })
+    fs.writeFileSync('src/handlers/pets.ts', IMPLEMENTED)
+    await generate({ input: 'pets.yaml' })
+    expect(read('src/handlers/pets.ts')).toBe(IMPLEMENTED)
+    fs.writeFileSync('pets.yaml', REFERRED)
+    await generate({ input: 'pets.yaml' })
+    expect(read('src/handlers/pets.ts')).toBe(IMPLEMENTED)
+  })
+
+  it('requires the query parameter beside the $ref, as the inline Path Item does', async () => {
+    const QUERY =
+      '    parameters:\n      - { name: q, in: query, required: true, schema: { type: string } }\n'
+    fs.writeFileSync('pets.yaml', PETS.replace('    post: ', `${QUERY}    post: `))
+    await generate({ input: 'pets.yaml' })
+    const inline = read('src/handlers/pets.ts')
+    fs.writeFileSync('pets.yaml', REFERRED.replace('    post: ', `${QUERY}    post: `))
+    await generate({ input: 'pets.yaml' })
+    expect(read('src/handlers/pets.ts')).toBe(inline)
+    expect(inline).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const getPets = os
+  .meta(openapi({ method: 'GET', path: '/pets', successStatus: 204 }))
+  .input(z.object({ q: z.string() }))
+  .handler(async ({ input }) => {})
+
+export const postPets = os
+  .meta(openapi({ method: 'POST', path: '/pets', successStatus: 204, inputStructure: 'detailed' }))
+  .input(z.object({ query: z.object({ q: z.string() }) }))
+  .handler(async ({ input }) => {})
+`)
+  })
+
+  it('fails with OpenAPIError before it writes a file when the $ref goes round in a cycle', async () => {
+    fs.writeFileSync('pets.yaml', PETS)
+    await generate({ input: 'pets.yaml' })
+    fs.writeFileSync('src/handlers/pets.ts', IMPLEMENTED)
+    const barrel = read('src/handlers/index.ts')
+    fs.writeFileSync(
+      'pets.yaml',
+      REFERRED.replace(
+        "    Read:\n      get: { responses: { '204': { description: OK } } }\n",
+        "    Read: { $ref: '#/components/pathItems/Read' }\n",
+      ),
+    )
+    const parsed = await Effect.runPromise(
+      parseConfig({ input: 'pets.yaml', mode: 'server', output: '.' }),
+    )
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+    )
+    expect(error).toStrictEqual(
+      new OpenAPIError({
+        message:
+          'cannot follow the $ref of a Path Item to a Path Item of the document:\n  paths./pets: #/components/pathItems/Read → #/components/pathItems/Read goes round in a cycle',
+      }),
+    )
+    expect(listFiles('src')).toStrictEqual(['handlers/index.ts', 'handlers/pets.ts'])
+    expect(read('src/handlers/pets.ts')).toBe(IMPLEMENTED)
+    expect(read('src/handlers/index.ts')).toBe(barrel)
+  })
+})
+
 describe('errors', () => {
   it('writes each 4xx and 5xx response as an error, and warns of each status oRPC has no code for', async () => {
     fs.writeFileSync(

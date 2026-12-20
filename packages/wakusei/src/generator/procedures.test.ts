@@ -2,7 +2,7 @@ import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { makeSkippedErrorResponses } from '../helper/errors.js'
-import { makeOperations, makeSharedRoutes } from '../helper/operations.js'
+import { makeOperations, makeSharedRoutes, makeUnresolvedPathItems } from '../helper/operations.js'
 import {
   makeContract,
   makeContractImplementations,
@@ -192,6 +192,120 @@ describe('makeSharedRoutes', () => {
 
   it('is empty when their methods differ', () => {
     expect(makeSharedRoutes(documentOf({ get: NO_CONTENT }))).toStrictEqual([])
+  })
+})
+
+/** A document of `paths`, `webhooks` and `components.pathItems`. */
+function pathItemDocument(paths: unknown, pathItems: unknown = {}, webhooks: unknown = {}) {
+  return { openapi: '3.1.0', info, paths, webhooks, components: { pathItems } } as never
+}
+
+describe('a Path Item with a $ref', () => {
+  const NO_CONTENT = { responses: { '204': { description: 'No Content' } } }
+  const Q = { name: 'q', in: 'query', required: true, schema: { type: 'string' } }
+  const ID = { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
+
+  it('keeps the methods and parameters beside its $ref, through each Path Item it points to', () => {
+    const ops = makeOperations(
+      pathItemDocument(
+        {
+          '/pets': { $ref: '#/components/pathItems/Read', post: NO_CONTENT, parameters: [Q] },
+          '/pets/{id}': { get: NO_CONTENT, parameters: [ID] },
+          '/animals/{id}': { $ref: '#/paths/~1pets~1%7Bid%7D' },
+        },
+        {
+          Read: { $ref: '#/components/pathItems/Base', put: NO_CONTENT },
+          Base: { get: NO_CONTENT },
+        },
+      ),
+    )
+    expect(ops.map((op) => [op.name, op.parameters.map((p) => `${p.in}:${p.name}`)])).toStrictEqual(
+      [
+        ['getPets', ['query:q']],
+        ['postPets', ['query:q']],
+        ['putPets', ['query:q']],
+        ['getPetsId', ['path:id']],
+        ['getAnimalsId', ['path:id']],
+      ],
+    )
+  })
+
+  it('keeps the field beside its $ref when the Path Item it points to has one as well', () => {
+    const ops = makeOperations(
+      pathItemDocument(
+        {
+          '/pets': {
+            $ref: '#/components/pathItems/Read',
+            get: { summary: 'own', ...NO_CONTENT },
+            parameters: [Q],
+          },
+        },
+        {
+          Read: {
+            get: { summary: 'referred', ...NO_CONTENT },
+            parameters: [{ name: 'tag', in: 'query', schema: { type: 'string' } }],
+          },
+        },
+      ),
+    )
+    expect(
+      ops.map((op) => [op.name, op.summary, op.parameters.map((p) => `${p.in}:${p.name}`)]),
+    ).toStrictEqual([['getPets', 'own', ['query:q']]])
+  })
+
+  it('requires the query parameter beside its $ref, as the inline Path Item does, in both modes', () => {
+    const referred = makeOperations(
+      pathItemDocument(
+        { '/pets': { $ref: '#/components/pathItems/Read', parameters: [Q] } },
+        { Read: { get: NO_CONTENT } },
+      ),
+    )
+    const inline = makeOperations(
+      pathItemDocument({ '/pets': { get: NO_CONTENT, parameters: [Q] } }),
+    )
+    const chain =
+      'meta(openapi({method:"GET",path:"/pets",successStatus:204})).input(z.object({q:z.string()}))'
+    expect(makeServerProcedures(referred, context)).toBe(
+      `export const getPets=os.${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(referred, context)).toBe(
+      `export const contract={getPets:oc.${chain}} as const`,
+    )
+    expect(makeServerProcedures(referred, context)).toBe(makeServerProcedures(inline, context))
+  })
+
+  it('names each Path Item whose $ref goes round in a cycle or points to no Path Item', () => {
+    const document = pathItemDocument(
+      {
+        '/pets': { $ref: '#/components/pathItems/A' },
+        '/dogs': { $ref: '#/paths/~1dogs' },
+        '/title': { $ref: '#/info/title' },
+        '/missing': { $ref: '#/components/pathItems/Missing' },
+        '/remote': { $ref: 'pets.yaml#/components/pathItems/A' },
+        '/cats': { get: NO_CONTENT },
+      },
+      { A: { $ref: '#/components/pathItems/B' }, B: { $ref: '#/components/pathItems/A' } },
+      { hook: { $ref: '#/components/pathItems/Missing', post: NO_CONTENT } },
+    )
+    expect(makeUnresolvedPathItems(document)).toStrictEqual([
+      'paths./pets: #/components/pathItems/A → #/components/pathItems/B → #/components/pathItems/A goes round in a cycle',
+      'paths./dogs: #/paths/~1dogs → #/paths/~1dogs goes round in a cycle',
+      'paths./title: #/info/title points to no Path Item',
+      'paths./missing: #/components/pathItems/Missing points to no Path Item',
+      'paths./remote: pets.yaml#/components/pathItems/A points to no Path Item',
+      'webhooks.hook: #/components/pathItems/Missing points to no Path Item',
+    ])
+    expect(makeOperations(document).map((op) => op.name)).toStrictEqual(['getCats'])
+  })
+
+  it('names none when each $ref leads to a Path Item', () => {
+    expect(makeUnresolvedPathItems(openapi as never)).toStrictEqual([])
+  })
+
+  it('reads a path without an object as one without operations', () => {
+    const document = pathItemDocument({ '/pets': null, '/cats': { get: NO_CONTENT } })
+    expect(makeOperations(document).map((op) => op.name)).toStrictEqual(['getCats'])
+    expect(makeUnresolvedPathItems(document)).toStrictEqual([])
   })
 })
 

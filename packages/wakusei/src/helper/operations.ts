@@ -1,3 +1,4 @@
+import { Result } from 'effect'
 import type {
   Components,
   Header,
@@ -291,15 +292,77 @@ function isPath(key: string): key is `/${string}` {
   return key.startsWith('/')
 }
 
+/** Whether `value` is an object, whose keys a JSON Pointer can name (an array's indexes too). */
+function isRecord(value: unknown): value is { readonly [k: string]: unknown } {
+  return typeof value === 'object' && value !== null
+}
+
+/** Whether `value` can be a Path Item: an object, not an array. */
+function isPathItem(value: unknown): value is PathItem {
+  return isRecord(value) && !Array.isArray(value)
+}
+
 /**
- * Every Path Item, its `$ref` resolved, with the path it is served at and where the document
- * has it (`paths./orders`, `webhooks.orderShipped`): each path, then each OAS 3.1 webhook as
- * `/<name>`. A document that only has `webhooks` leaves `paths` out, and a key of `paths` that
- * starts with `x-` is a specification extension, whose value can be anything, not a path.
+ * What the local `$ref` `ref` points to in `openapi`, read as swagger-parser reads it: the
+ * fragment's percent-encoding decoded once (kept as it is when malformed), then `~1` of each
+ * token as `/` and `~0` as `~`. `undefined` for a token the document does not have, and for a
+ * `$ref` into another document, which the bundled document no longer has.
  */
-function makePathItems(openapi: OpenAPI) {
+function getByPointer(openapi: OpenAPI, ref: string) {
+  if (!ref.startsWith('#')) return undefined
+  const fragment = ref.slice(1)
+  const pointer = Result.getOrElse(
+    Result.try(() => decodeURIComponent(fragment)),
+    () => fragment,
+  )
+  if (pointer === '') return openapi
+  if (!pointer.startsWith('/')) return undefined
+  return pointer
+    .slice(1)
+    .split('/')
+    .map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'))
+    .reduce<unknown>(
+      (value, token) => (isRecord(value) && Object.hasOwn(value, token) ? value[token] : undefined),
+      openapi,
+    )
+}
+
+/** A Path Item with its `$ref` followed, else why it cannot be. */
+type ResolvedPathItem = { readonly pathItem: PathItem } | { readonly problem: string }
+
+/**
+ * `item` with its `$ref` followed, and the `$ref` of each Path Item that leads to in turn. A
+ * field beside a `$ref` (another method, `parameters`) is kept with those of the Path Item it
+ * points to, and is the one kept when both have it, which OpenAPI leaves undefined:
+ * swagger-parser merges a `$ref` into another document so. `chain` holds the `$ref`s followed to
+ * `item`, and one met again goes round in a cycle.
+ */
+function resolvePathItem(
+  openapi: OpenAPI,
+  item: PathItem,
+  chain: readonly string[] = [],
+): ResolvedPathItem {
+  const { $ref: ref, ...own } = item
+  if (typeof ref !== 'string') return { pathItem: item }
+  const refs = [...chain, ref]
+  if (chain.includes(ref)) return { problem: `${refs.join(' → ')} goes round in a cycle` }
+  const target = getByPointer(openapi, ref)
+  if (!isPathItem(target)) return { problem: `${refs.join(' → ')} points to no Path Item` }
+  const resolved = resolvePathItem(openapi, target, refs)
+  return 'problem' in resolved ? resolved : { pathItem: { ...resolved.pathItem, ...own } }
+}
+
+/**
+ * Every Path Item of `paths` and `webhooks` with the path it is served at, where the document
+ * has it (`paths./orders`, `webhooks.orderShipped`) and its `$ref` followed (see
+ * {@link resolvePathItem}): each path, then each OAS 3.1 webhook as `/<name>`. A document that
+ * only has `webhooks` leaves `paths` out, and a key of `paths` that starts with `x-` is a
+ * specification extension, whose value can be anything, not a path. A path without an object
+ * (`/pets:` alone) has no operations.
+ */
+function makePathItemEntries(openapi: OpenAPI) {
   const paths = openapi.paths ?? {}
-  const items: readonly (readonly [string, string, PathItem | Reference | undefined])[] = [
+  const items: readonly (readonly [string, string, unknown])[] = [
     ...Object.keys(paths)
       .filter(isPath)
       .map((path) => [path, `paths.${path}`, paths[path]] as const),
@@ -307,10 +370,28 @@ function makePathItems(openapi: OpenAPI) {
       ([name, pathItem]) => [`/${name}`, `webhooks.${name}`, pathItem] as const,
     ),
   ]
-  return items.flatMap(([path, source, raw]) => {
-    const pathItem = resolveRef(raw, openapi.components?.pathItems)
-    return pathItem === undefined ? [] : [{ path, source, pathItem }]
-  })
+  return items.flatMap(([path, source, raw]) =>
+    isPathItem(raw) ? [{ path, source, resolved: resolvePathItem(openapi, raw) }] : [],
+  )
+}
+
+/** Each Path Item of {@link makePathItemEntries} whose `$ref` could be followed. */
+function makePathItems(openapi: OpenAPI) {
+  return makePathItemEntries(openapi).flatMap(({ path, source, resolved }) =>
+    'pathItem' in resolved ? [{ path, source, pathItem: resolved.pathItem }] : [],
+  )
+}
+
+/**
+ * Each Path Item whose `$ref` cannot be followed to a Path Item of the document, as `paths./pets:
+ * #/components/pathItems/A → #/components/pathItems/A goes round in a cycle`. Read as a Path
+ * Item without operations, its procedures would look as if they had left the document, and the
+ * merge would remove their handlers.
+ */
+export function makeUnresolvedPathItems(openapi: OpenAPI) {
+  return makePathItemEntries(openapi).flatMap(({ source, resolved }) =>
+    'problem' in resolved ? [`${source}: ${resolved.problem}`] : [],
+  )
 }
 
 /** Every path operation, then every webhook (see {@link makePathItems}). */
