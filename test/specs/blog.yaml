@@ -30,16 +30,11 @@ paths:
     options:
       responses: { '204': { description: The methods /posts allows } }
   /posts/{postId}:
+    # GET is in the Path Item this $ref points to. The parameter and the methods beside the $ref
+    # are this path's as well: GET reads postId, and HEAD, PUT, PATCH and DELETE are routed.
+    $ref: '#/components/pathItems/Post'
     parameters:
       - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
-    get:
-      operationId: getPost
-      responses:
-        '200': { $ref: '#/components/responses/PostFound' }
-        # 4xx and 5xx responses are typed errors, under the code oRPC answers the status with.
-        '404':
-          description: No such post
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     # Routed as HEAD; no overlay body, so it stays the stub that answers 501.
     head:
       responses: { '200': { description: The post exists } }
@@ -293,5 +288,14 @@ components:
           responses: { '200': { description: OK } }
   pathItems:
     Ping: { get: { responses: { '200': { description: pong } } } }
+    Post:
+      get:
+        operationId: getPost
+        responses:
+          '200': { $ref: '#/components/responses/PostFound' }
+          # 4xx and 5xx responses are typed errors, under the code oRPC answers the status with.
+          '404':
+            description: No such post
+            content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   mediaTypes:
     PostJson: { schema: { $ref: '#/components/schemas/Post' } }

@@ -1,7 +1,10 @@
 import { Data, Effect } from 'effect'
 import { parseOpenAPI as parseDocument } from 'oas-truth'
 
-/** The document could not be read, compiled or parsed into an OpenAPI object. */
+/**
+ * The document could not be read, compiled or parsed into an OpenAPI object, or the run cannot
+ * follow the `$ref` of a Path Item of it to a Path Item.
+ */
 export class OpenAPIError extends Data.TaggedError('OpenAPIError')<{
   readonly message: string
 }> {}
