@@ -1,11 +1,11 @@
 import path from 'node:path'
 
-import { Effect } from 'effect'
+import { Data, Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 
 import { WriteOptions } from '../context/index.js'
 import { makeSkippedErrorResponses } from '../helper/errors.js'
-import { makeOperations, makeSkippedOperations } from '../helper/operations.js'
+import { makeOperations, makeSharedRoutes, makeSkippedOperations } from '../helper/operations.js'
 import { parseOpenAPI } from '../openapi/index.js'
 import { writeClient } from './client.js'
 import { writeComponents } from './components.js'
@@ -13,6 +13,15 @@ import type { WakuseiConfig } from './layout.js'
 import { resolveLayout } from './layout.js'
 import { resolvePackageRoots } from './packages.js'
 import { writeContract, writeServer, writeSingleFile, writeTemplate } from './procedures.js'
+
+/**
+ * In server mode, two operations of the document share a route (a webhook served at the path
+ * of an operation of `paths`): a server serves one of them only, and the merge cannot tell
+ * their handlers apart. The run stops before it writes a file.
+ */
+export class RouteConflictError extends Data.TaggedError('RouteConflictError')<{
+  readonly message: string
+}> {}
 
 /**
  * Parses the spec and writes the oRPC code the config describes, formatting with its
@@ -44,9 +53,18 @@ export function orpc(config: WakuseiConfig) {
   }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
 }
 
-/** What {@link orpc} writes, as it says. */
+/**
+ * What {@link orpc} writes, as it says. In server mode, a route two operations share stops it
+ * before it writes a file (see {@link RouteConflictError}).
+ */
 function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
   return Effect.gen(function* () {
+    const shared = config.mode === 'server' ? makeSharedRoutes(openapi) : []
+    if (shared.length > 0) {
+      return yield* new RouteConflictError({
+        message: `cannot serve two operations at one method and path: oRPC routes each request to one procedure, and the handlers of the two could not be told apart; give the webhook another name in the document, or generate from one without it, then run again:\n${shared.map((route) => `  ${route}`).join('\n')}`,
+      })
+    }
     const hasOperations = makeOperations(openapi).length > 0
     if (config.output.endsWith('.ts')) {
       const base = process.cwd()

@@ -2,7 +2,7 @@ import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { makeSkippedErrorResponses } from '../helper/errors.js'
-import { makeOperations } from '../helper/operations.js'
+import { makeOperations, makeSharedRoutes } from '../helper/operations.js'
 import {
   makeContract,
   makeContractImplementations,
@@ -173,6 +173,27 @@ function names(paths: { readonly [path: string]: unknown }) {
     summarize({ openapi: '3.0.0', info, paths }).map(([name, path]) => [path, name]),
   )
 }
+
+describe('makeSharedRoutes', () => {
+  const NO_CONTENT = { responses: { '204': { description: 'No Content' } } }
+  const documentOf = (webhook: unknown) =>
+    ({
+      openapi: '3.1.0',
+      info,
+      paths: { '/orders': { post: NO_CONTENT }, '/orders/{id}': { post: NO_CONTENT } },
+      webhooks: { orders: webhook },
+    }) as never
+
+  it('names a webhook served at the method and path of an operation of paths, and both', () => {
+    expect(makeSharedRoutes(documentOf({ get: NO_CONTENT, post: NO_CONTENT }))).toStrictEqual([
+      'POST /orders: paths./orders.post and webhooks.orders.post',
+    ])
+  })
+
+  it('is empty when their methods differ', () => {
+    expect(makeSharedRoutes(documentOf({ get: NO_CONTENT }))).toStrictEqual([])
+  })
+})
 
 describe('makeOperations on paths that spell the same name', () => {
   const get = { get: { responses: {} } }
