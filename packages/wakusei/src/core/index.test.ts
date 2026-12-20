@@ -605,9 +605,13 @@ export * from './ユーザー'
       ),
     )
     fs.mkdirSync('src/handlers', { recursive: true })
-    fs.writeFileSync('src/handlers/ab_c.ts', "export const getAbC = 'kept ab_c'\n")
-    fs.writeFileSync('src/handlers/a_bc.ts', "export const getABc = 'kept a_bc'\n")
-    fs.writeFileSync('src/handlers/realTimeEvents.ts', 'export const getRealTimeEvents = 1\n')
+    // Procedures of their own, whose bodies say which file went to which group.
+    fs.writeFileSync('src/handlers/ab_c.ts', "export const getAbC = os.handler(() => 'ab_c')\n")
+    fs.writeFileSync('src/handlers/a_bc.ts', "export const getABc = os.handler(() => 'a_bc')\n")
+    fs.writeFileSync(
+      'src/handlers/realTimeEvents.ts',
+      'export const getRealTimeEvents = os.handler(() => 1)\n',
+    )
     fs.writeFileSync('src/handlers/real_time_events.ts', "export const helper = 'kept'\n")
     await generate({ input: 'kebab.yaml' })
     const files = listFiles('src/handlers')
@@ -623,12 +627,12 @@ export * from './ユーザー'
     expect(read('src/handlers/ab_c.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
-export const getAbC = os.meta(openapi({ method: 'GET', path: '/ab_c' })).handler(async () => {})
+export const getAbC = os.meta(openapi({ method: 'GET', path: '/ab_c' })).handler(() => 'ab_c')
 `)
     expect(read('src/handlers/a_bc.ts')).toBe(`import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 
-export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler(async () => {})
+export const getABc = os.meta(openapi({ method: 'GET', path: '/a_bc' })).handler(() => 'a_bc')
 `)
     expect(read('src/handlers/real_time_events.ts')).toBe("export const helper = 'kept'\n")
     const barrel = read('src/handlers/index.ts').split('\n').filter(Boolean)
@@ -2633,6 +2637,39 @@ export const deletePets = os
     fs.writeFileSync('src/handlers/pets.ts', implemented)
     await generate({ input: 'pets.yaml' })
     expect(read('src/handlers/pets.ts')).toBe(implemented)
+  })
+
+  it('stops before it writes a file when a new route takes the name of a helper of its file', async () => {
+    const document = `openapi: 3.1.0\ninfo: { title: Pets, version: '1' }\npaths:\n  /pets:\n    get: ${NO_CONTENT}\n`
+    fs.writeFileSync('pets.yaml', document)
+    await generate({ input: 'pets.yaml' })
+    const implemented = read('src/handlers/pets.ts')
+      .replace(
+        'export const getPets',
+        "export const getPetsCount = () => ['Milo', 'Luna'].length\n\nexport const getPets",
+      )
+      .replace(
+        '.handler(async () => {})',
+        '.handler(async () => {\n    return getPetsCount()\n  })',
+      )
+    fs.writeFileSync('src/handlers/pets.ts', implemented)
+    const barrel = read('src/handlers/index.ts')
+    fs.writeFileSync('pets.yaml', `${document}  /pets/count:\n    get: ${NO_CONTENT}\n`)
+    const parsed = await Effect.runPromise(
+      parseConfig({ input: 'pets.yaml', mode: 'server', output: '.' }),
+    )
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+    )
+    expect(error).toStrictEqual(
+      new HandlerMergeError({
+        message:
+          'cannot write a procedure under a name its handler file already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n  pets.ts: getPetsCount',
+      }),
+    )
+    expect(listFiles('src/handlers')).toStrictEqual(['index.ts', 'pets.ts'])
+    expect(read('src/handlers/pets.ts')).toBe(implemented)
+    expect(read('src/handlers/index.ts')).toBe(barrel)
   })
 
   it('keeps the handler of the remaining path when the path that held its name is deleted', async () => {

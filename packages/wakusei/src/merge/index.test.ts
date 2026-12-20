@@ -9,6 +9,13 @@ import {
   procedureNames,
 } from './index.js'
 
+/** The code {@link mergeProcedureFile} merges, for a merge that names no conflict. */
+function mergeCode(...args: Parameters<typeof mergeProcedureFile>) {
+  const { code, conflicts } = mergeProcedureFile(...args)
+  expect(conflicts).toStrictEqual([])
+  return code
+}
+
 /** `getPets` as the generator writes it, with what its handler takes and its body. */
 function stub(argument: string, handlerBody: string) {
   return `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async${argument}=>${handlerBody})\n`
@@ -31,7 +38,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -51,7 +58,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -73,7 +80,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({})
 
 export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -97,7 +104,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -118,7 +125,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -139,7 +146,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -159,7 +166,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).output(z.object({items:z.array(z.string())})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -179,7 +186,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -199,7 +206,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -219,7 +226,7 @@ import * as z from 'zod/v4'
 
 export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -239,7 +246,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -259,7 +266,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const result = mergeProcedureFile(existing, generated)
+    const result = mergeCode(existing, generated)
     expect(result).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -280,8 +287,8 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional()})).handler(async({input})=>{})
 `
-    const first = mergeProcedureFile(userEdited, generated)
-    const second = mergeProcedureFile(first, generated)
+    const first = mergeCode(userEdited, generated)
+    const second = mergeCode(first, generated)
     expect(second).toBe(first)
   })
 
@@ -291,8 +298,8 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({})).handler(async({input})=>{})
 `
-    const first = mergeProcedureFile(generated, generated)
-    const second = mergeProcedureFile(first, generated)
+    const first = mergeCode(generated, generated)
+    const second = mergeCode(first, generated)
     expect(second).toBe(first)
   })
 
@@ -308,7 +315,7 @@ import * as z from 'zod/v4'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional(),cursor:z.string().optional()})).output(z.object({items:z.array(z.string()),next:z.string().optional()})).handler(async({input})=>{})
 `
-    const first = mergeProcedureFile(userEdited, generatedV2)
+    const first = mergeCode(userEdited, generatedV2)
     expect(first).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -316,7 +323,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
         '\n' +
         "export const listPosts=os.use(auth).route({method:'GET',path:'/posts'}).input(z.object({limit:z.number().optional(),cursor:z.string().optional()})).use(logMiddleware,input=>input).output(z.object({items:z.array(z.string()),next:z.string().optional()})).handler(async({input})=>{return db.find()}).callable()\n",
     )
-    const second = mergeProcedureFile(first, generatedV2)
+    const second = mergeCode(first, generatedV2)
     expect(second).toBe(first)
   })
 
@@ -326,11 +333,11 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
     // The response lost its schema, so the procedure has no `.output()` any more.
     const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
 `
-    const first = mergeProcedureFile(userEdited, generated)
+    const first = mergeCode(userEdited, generated)
     expect(first).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(trace).handler(async()=>{return 'ok'})\n`,
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
   })
 
   it('keeps a .use() before an input that is gone, before the output, or else the handler', () => {
@@ -338,12 +345,12 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 `
     const withOutput = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{})
 `
-    expect(mergeProcedureFile(userEdited, withOutput)).toBe(
+    expect(mergeCode(userEdited, withOutput)).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(auth).output(z.string()).handler(async()=>{return input.q})\n`,
     )
     const withoutOutput = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
 `
-    expect(mergeProcedureFile(userEdited, withoutOutput)).toBe(
+    expect(mergeCode(userEdited, withoutOutput)).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(auth).handler(async()=>{return input.q})\n`,
     )
   })
@@ -353,11 +360,11 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 `
     const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
 `
-    const first = mergeProcedureFile(userEdited, generated)
+    const first = mergeCode(userEdited, generated)
     expect(first).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).use(a).use(b).use(c).use(d).handler(async()=>{return 'ok'})\n`,
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
   })
 
   it('keeps three .use() calls in a row before the call they stood before', () => {
@@ -365,7 +372,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 `
     const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({q:z.string()})).output(z.string()).handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(userEdited, generated)).toBe(
+    expect(mergeCode(userEdited, generated)).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({q:z.string()})).use(a).use(b).use(c).output(z.string()).handler(async({input})=>{return 'ok'})\n`,
     )
   })
@@ -375,7 +382,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 `
     const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{})
 `
-    expect(mergeProcedureFile(userEdited, generated)).toBe(
+    expect(mergeCode(userEdited, generated)).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).output(z.string()).handler(async()=>{return app.use(cache)}).use(after)\n`,
     )
   })
@@ -393,7 +400,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 
 export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string()})).handler(async({input})=>{})
 `
-    const first = mergeProcedureFile(userEdited, generatedV2)
+    const first = mergeCode(userEdited, generatedV2)
     expect(first).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -402,7 +409,7 @@ export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({
         '\n' +
         "export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string()})).handler(async({input})=>{})\n",
     )
-    const second = mergeProcedureFile(first, generatedV2)
+    const second = mergeCode(first, generatedV2)
     expect(second).toBe(first)
   })
 
@@ -421,7 +428,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).input(z.object({li
 
 export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string(),body:z.string()})).handler(async({input})=>{})
 `
-    const first = mergeProcedureFile(userEdited, generated)
+    const first = mergeCode(userEdited, generated)
     expect(first).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod/v4'\n" +
@@ -430,7 +437,7 @@ export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({
         '\n' +
         "export const createPost=os.route({method:'POST',path:'/posts'}).input(z.object({title:z.string(),body:z.string()})).handler(async({input})=>{})\n",
     )
-    const second = mergeProcedureFile(first, generated)
+    const second = mergeCode(first, generated)
     expect(second).toBe(first)
   })
 
@@ -445,7 +452,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).output(PostSchema)
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(existing, generated, new Set(['@/schemas']))).toBe(
+    expect(mergeCode(existing, generated, new Set(['@/schemas']))).toBe(
       "import {os} from '@orpc/server'\n" +
         "import {db} from '../db.js'\n" +
         '\n' +
@@ -470,7 +477,7 @@ const os=implement(contract)
 export const getPosts=os.getPosts.handler(async({input})=>{})
 export const postPosts=os.postPosts.handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(existing, generated, new Set(['../contract']))).toBe(
+    expect(mergeCode(existing, generated, new Set(['../contract']))).toBe(
       "import {implement} from '@orpc/server'\n" +
         "import {contract} from '../contract'\n" +
         '\n' +
@@ -506,7 +513,7 @@ import * as z from 'zod'
 
 export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).output(z.array(z.string())).handler(async()=>{})
 `
-    const first = mergeProcedureFile(existing, generated)
+    const first = mergeCode(existing, generated)
     expect(first).toBe(
       "import {os,ORPCError} from '@orpc/server'\n" +
         "import {openapi} from '@orpc/openapi'\n" +
@@ -522,7 +529,43 @@ export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescrip
         '    return list\n' +
         '  })\n',
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
+  })
+
+  describe('a new procedure named like code of the file', () => {
+    const PETS = `export const getPets = os
+  .meta(openapi({ method: 'GET', path: '/pets' }))
+  .handler(async () => {
+    return getPetsCount()
+  })
+`
+    const IMPORTS = "import {os} from '@orpc/server'\nimport {openapi} from '@orpc/openapi'"
+    const existingOf = (imports: string, helper: string) =>
+      `import { os } from '@orpc/server'\nimport { openapi } from '@orpc/openapi'\n${imports}\n${helper}\n\n${PETS}`
+    /** `getPets` and the new procedure `name` of `path`, as the generator writes them. */
+    const generatedOf = (name: string, path: string) =>
+      `${IMPORTS}\n\n${procedure('getPets', '/pets', '')}\n\n${procedure(name, path, '')}\n`
+
+    it.each([
+      ['an exported helper', '', "export const getPetsCount = () => ['Milo', 'Luna'].length"],
+      ['a function', '', "function getPetsCount() {\n  return ['Milo', 'Luna'].length\n}"],
+      ['an import of a module of its own', "import { getPetsCount } from '../count'\n", ''],
+    ])('names it, and answers the file as it is, for %s', (_, imports, helper) => {
+      const existing = existingOf(imports, helper)
+      expect(
+        mergeProcedureFile(existing, generatedOf('getPetsCount', '/pets/count')),
+      ).toStrictEqual({
+        code: existing,
+        conflicts: ['getPetsCount'],
+      })
+    })
+
+    it('keeps the helper when the new procedure takes another name', () => {
+      const helper = "export const getPetsCount = () => ['Milo', 'Luna'].length"
+      expect(mergeCode(existingOf('', helper), generatedOf('getPetsInfo', '/pets/info'))).toBe(
+        `${IMPORTS}\n\n${helper}\n\n${procedure('getPets', '/pets', '\n    return getPetsCount()\n  ')}\n\n${procedure('getPetsInfo', '/pets/info', '')}\n`,
+      )
+    })
   })
 
   it('keeps a side-effect import of a package the generator imports from', () => {
@@ -534,7 +577,7 @@ ${stub('()', '{return []}').trimEnd()}.callable()
     const generated = `import {os} from '@orpc/server'
 
 ${stub('()', '{}')}`
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       "import {os} from '@orpc/server'\n" +
         "import '@orpc/server/extensions/callable'\n" +
         '\n' +
@@ -552,7 +595,7 @@ ${procedure('getPetById', '/pets/{id}', "throw new ORPCError('NOT_FOUND')")}
     const generated = `import {os} from '@orpc/server'
 
 ${stub('()', '{}')}`
-    expect(mergeProcedureFile(existing, generated, new Set(['../schemas']))).toBe(
+    expect(mergeCode(existing, generated, new Set(['../schemas']))).toBe(
       `import {os} from '@orpc/server'\n\n${stub('()', '{return []}')}`,
     )
   })
@@ -581,7 +624,7 @@ ${procedure('getPetById', '/pets/{id}', '')}
 ${procedure('getOwners', '/owners', '')}
 ${procedure('getPets', '/pets', '')}
 `
-    const first = mergeProcedureFile(existing, generated)
+    const first = mergeCode(existing, generated)
     expect(first).toBe(
       "import {os} from '@orpc/server'\n" +
         '\n' +
@@ -601,7 +644,7 @@ ${procedure('getPets', '/pets', '')}
         '\n' +
         'export const names = { getPets, getPetById }\n',
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
   })
 
   it('keeps the statements of a file that has no procedures yet', () => {
@@ -609,7 +652,7 @@ ${procedure('getPets', '/pets', '')}
 
 ${procedure('getPets', '/pets', '')}
 `
-    expect(mergeProcedureFile('const PAGE = 10\n', generated)).toBe(
+    expect(mergeCode('const PAGE = 10\n', generated)).toBe(
       "import {os} from '@orpc/server'\n" +
         '\n' +
         'const PAGE = 10\n' +
@@ -634,7 +677,7 @@ const os=implement(contract)
 
 export const getItems=os.getItems.handler(async()=>{})
 `
-    const first = mergeProcedureFile(existing, generated, new Set(['../contract']))
+    const first = mergeCode(existing, generated, new Set(['../contract']))
     expect(first).toBe(
       "import {implement} from '@orpc/server'\n" +
         "import {contract} from '../contract'\n" +
@@ -643,7 +686,7 @@ export const getItems=os.getItems.handler(async()=>{})
         '\n' +
         "export const getItems=os.getItems.handler(async ({ context }) => [context.headers.get('x-user') ?? 'anonymous'])\n",
     )
-    expect(mergeProcedureFile(first, generated, new Set(['../contract']))).toBe(first)
+    expect(mergeCode(first, generated, new Set(['../contract']))).toBe(first)
   })
 
   it('writes no import of a name the user imports from a module of their own', () => {
@@ -653,7 +696,7 @@ ${stub('({context})', '{return context.pets}')}`
     const generated = `import {os} from '@orpc/server'
 
 ${stub('()', '{}')}`
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       `import {os} from '../orpc'\n\n${stub('({context})', '{return context.pets}')}`,
     )
   })
@@ -673,7 +716,7 @@ ${stub('()', '{return read({})}')}`
 import * as z from 'zod'
 
 ${stub('()', '{}')}`
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       "import {os} from '@orpc/server'\n" +
         "import * as z from 'zod'\n" +
         "import type {Context} from '@orpc/server'\n" +
@@ -707,7 +750,7 @@ import * as z from 'zod'
 
 export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescription:"Items"})).output(z.array(z.string())).handler(async()=>{})
 `
-    const first = mergeProcedureFile(existing, generated)
+    const first = mergeCode(existing, generated)
     expect(first).toBe(
       "import {openapi} from '@orpc/openapi'\n" +
         "import * as z from 'zod'\n" +
@@ -718,7 +761,7 @@ export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescrip
         "    return ['a']\n" +
         '  })\n',
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
   })
 
   it('keeps a call the generator does not write before the next generated call when its own is gone', () => {
@@ -726,7 +769,7 @@ export const getItems=os.meta(openapi({method:"GET",path:"/items",successDescrip
 `
     const generated = `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})
 `
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).$meta<{ cache: true }>({ cache: true }).handler(async()=>{return 'ok'})\n`,
     )
   })
@@ -739,7 +782,7 @@ export const getPets=base.meta(openapi({method:"GET",path:"/pets"})).handler(asy
     const generated = `import {os} from '@orpc/server'
 
 ${stub('()', '{}')}`
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       "import {base} from '../orpc'\n" +
         '\n' +
         'export const getPets=base.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})\n',
@@ -765,7 +808,7 @@ const os=implement(contract)
 export const getItems=os.getItems.handler(async()=>{})
 export const postItems=os.postItems.handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(existing, generated, new Set(['../contract']))).toBe(
+    expect(mergeCode(existing, generated, new Set(['../contract']))).toBe(
       "import {implement} from '@orpc/server'\n" +
         "import {contract} from '../contract'\n" +
         "import { auth } from '../auth'\n" +
@@ -793,7 +836,7 @@ const os=implement(contract)
 
 export const getItems=os.getItems.handler(async()=>{})
 `
-    expect(mergeProcedureFile(existing, generated, new Set(['../contract']))).toBe(
+    expect(mergeCode(existing, generated, new Set(['../contract']))).toBe(
       "import {implement} from '@orpc/server'\n" +
         "import {contract} from '../contract'\n" +
         '\n' +
@@ -812,7 +855,7 @@ export const getPets = os
   .handler(async () => {
   });
 `
-    expect(mergeProcedureFile(formatted, generated)).toBe(generated)
+    expect(mergeCode(formatted, generated)).toBe(generated)
   })
 
   it('writes the stub of an earlier version, which throws NOT_IMPLEMENTED, as an empty one, without the ORPCError it read', () => {
@@ -827,9 +870,9 @@ export const getPets = os
     throw new ORPCError("NOT_IMPLEMENTED");
   });
 `
-    expect(mergeProcedureFile(formatted, generated)).toBe(generated)
+    expect(mergeCode(formatted, generated)).toBe(generated)
     expect(
-      mergeProcedureFile(
+      mergeCode(
         `import {os,ORPCError} from '@orpc/server'\n\n${stub('()', "{throw new ORPCError('NOT_IMPLEMENTED')}")}`,
         generated,
       ),
@@ -841,7 +884,7 @@ export const getPets = os
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({input})=>{})
 `
-    expect(mergeProcedureFile('// emptied by hand\n', generated)).toBe(generated)
+    expect(mergeCode('// emptied by hand\n', generated)).toBe(generated)
   })
 
   it('leaves an existing file that does not parse as it is', () => {
@@ -853,7 +896,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(existing, generated)).toBe(existing)
+    expect(mergeCode(existing, generated)).toBe(existing)
   })
 
   it('keeps comments and formatting inside a handler body', () => {
@@ -868,7 +911,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async ({ i
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({input})=>{})
 `
-    expect(mergeProcedureFile(existing, generated)).toBe(`import {os} from '@orpc/server'
+    expect(mergeCode(existing, generated)).toBe(`import {os} from '@orpc/server'
 
 export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({input})=>{
   // the newest first
@@ -886,11 +929,11 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
   ])('keeps a handler that is %s as it is written, on every run', (_, handler) => {
     const generated =
       'export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(async()=>{})\n'
-    const first = mergeProcedureFile(generated.replace('async()=>{}', handler), generated)
+    const first = mergeCode(generated.replace('async()=>{}', handler), generated)
     expect(first).toBe(
       `export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).handler(${handler})\n`,
     )
-    expect(mergeProcedureFile(first, generated)).toBe(first)
+    expect(mergeCode(first, generated)).toBe(first)
   })
 
   it.each([
@@ -899,11 +942,11 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
     ['a block with only a comment', '{\n  // not yet\n}'],
   ])('keeps a body that is %s, under the argument the document asks for', (_, body) => {
     const existing = `export const getPets = os.meta(openapi({ method: "GET", path: "/pets" })).handler(async () => ${body})\n`
-    expect(mergeProcedureFile(existing, stub('()', '{}'))).toBe(stub('()', body))
+    expect(mergeCode(existing, stub('()', '{}'))).toBe(stub('()', body))
     // The operation gains an input: the handler takes it, and keeps its body.
-    const first = mergeProcedureFile(existing, stub('({input})', '{}'))
+    const first = mergeCode(existing, stub('({input})', '{}'))
     expect(first).toBe(stub('({input})', body))
-    expect(mergeProcedureFile(first, stub('({input})', '{}'))).toBe(first)
+    expect(mergeCode(first, stub('({input})', '{}'))).toBe(first)
   })
 
   it('writes the argument of a stub again, so that it follows the document', () => {
@@ -911,7 +954,7 @@ export const listPosts=os.route({method:'GET',path:'/posts'}).handler(async({inp
       'export const getPets = os.meta(openapi({ method: "GET", path: "/pets" })).handler(async () => {})\n'
     const generated =
       'export const getPets=os.meta(openapi({method:"GET",path:"/pets"})).input(z.object({limit:z.number()})).handler(async({input})=>{})\n'
-    expect(mergeProcedureFile(existing, generated)).toBe(generated)
+    expect(mergeCode(existing, generated)).toBe(generated)
   })
 })
 
@@ -924,11 +967,11 @@ describe('mergeProcedureFile with the errors of the document', () => {
   it('writes the errors again as the document gives them, and keeps the handler', () => {
     const existing = items('.errors({NOT_FOUND:{message:"Old"}})', "return {id:'a'}")
     const generated = items('.errors({NOT_FOUND:{message:"No such item"},CONFLICT:{}})')
-    const merged = mergeProcedureFile(existing, generated)
+    const merged = mergeCode(existing, generated)
     expect(merged).toBe(
       items('.errors({NOT_FOUND:{message:"No such item"},CONFLICT:{}})', "return {id:'a'}"),
     )
-    expect(mergeProcedureFile(merged, generated)).toBe(merged)
+    expect(mergeCode(merged, generated)).toBe(merged)
   })
 
   it("keeps an .errors() of the user's where it stands, without the codes the document gives", () => {
@@ -941,13 +984,13 @@ describe('mergeProcedureFile with the errors of the document', () => {
   })
 `
     const generated = items('.errors({NOT_FOUND:{message:"No such item",data:ErrorSchema}})')
-    const merged = mergeProcedureFile(existing, generated)
+    const merged = mergeCode(existing, generated)
     expect(merged).toBe(
       'export const getItems=base.meta(openapi({method:"GET",path:"/items"})).errors({ UNAUTHORIZED: {} }).output(ItemSchema).errors({NOT_FOUND:{message:"No such item",data:ErrorSchema}}).handler(async ({ errors }) => {\n' +
         '    throw errors.UNAUTHORIZED()\n' +
         '  })\n',
     )
-    expect(mergeProcedureFile(merged, generated)).toBe(merged)
+    expect(mergeCode(merged, generated)).toBe(merged)
   })
 
   it('keeps the comments of what is left, a spread, and an argument that is no object literal', () => {
@@ -961,7 +1004,7 @@ describe('mergeProcedureFile with the errors of the document', () => {
       'return read()',
     )
     const generated = items('.errors({NOT_FOUND:{},CONFLICT:{}})')
-    expect(mergeProcedureFile(existing, generated)).toBe(
+    expect(mergeCode(existing, generated)).toBe(
       items(
         `.errors({NOT_FOUND:{},CONFLICT:{}}).errors({
   // ours
@@ -974,7 +1017,7 @@ describe('mergeProcedureFile with the errors of the document', () => {
 
   it("keeps an error the document no longer gives, as it cannot be told from one of the user's", () => {
     const existing = items('.errors({NOT_FOUND:{message:"Gone"}})', "return {id:'a'}")
-    expect(mergeProcedureFile(existing, items(''))).toBe(existing)
+    expect(mergeCode(existing, items(''))).toBe(existing)
   })
 })
 
@@ -986,7 +1029,7 @@ ${procedure('getUsersMyProfile2', '/users/my_profile', 'return readB()')}
 
   it('keeps the handler of the remaining path when the one that held the name is deleted', () => {
     expect(
-      mergeProcedureFile(EXISTING, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
+      mergeCode(EXISTING, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
     ).toBe(`${procedure('getUsersMyProfile', '/users/my_profile', 'return readB()')}\n`)
   })
 
@@ -996,7 +1039,7 @@ ${procedure('getUsersMyProfile2', '/users/my_profile', 'return readB()')}
 
 ${procedure('getUsersMyProfile2', '/users/my_profile', '')}
 `
-    expect(mergeProcedureFile(existing, generated))
+    expect(mergeCode(existing, generated))
       .toBe(`${procedure('getUsersMyProfile', '/users/my-profile', '')}
 
 ${procedure('getUsersMyProfile2', '/users/my_profile', 'return readB()')}
@@ -1015,7 +1058,7 @@ export const getUsersMyProfile2 = os
   .handler(async () => readB())
 `
     expect(
-      mergeProcedureFile(existing, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
+      mergeCode(existing, `${procedure('getUsersMyProfile', '/users/my_profile', '')}\n`),
     ).toBe(
       'export const getUsersMyProfile=os.meta(openapi({method:"GET",path:"/users/my_profile"})).handler(async()=>readB())\n',
     )
@@ -1027,7 +1070,7 @@ export const getUsersMyProfile2 = os
 
 ${procedure('getUsersMyProfile2', '/v2/users/my_profile', '')}
 `
-    expect(mergeProcedureFile(EXISTING, generated))
+    expect(mergeCode(EXISTING, generated))
       .toBe(`${procedure('getUsersMyProfile', '/v2/users/my-profile', 'return readA()')}
 
 ${procedure('getUsersMyProfile2', '/v2/users/my_profile', 'return readB()')}
@@ -1042,7 +1085,7 @@ describe('mergeProcedureFile with retired statements', () => {
   it('drops a statement the generator wrote before, and the imports only it read', () => {
     const existing =
       "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract);\n\nexport const getA = os.getA.handler(async () => {\n  return 'a'\n})\n"
-    expect(mergeProcedureFile(existing, generated, new Set(['../contract', '..']), retired)).toBe(
+    expect(mergeCode(existing, generated, new Set(['../contract', '..']), retired)).toBe(
       "import {os} from '..'\n\nexport const getA=os.getA.handler(async()=>{\n  return 'a'\n})\n",
     )
   })
@@ -1050,7 +1093,7 @@ describe('mergeProcedureFile with retired statements', () => {
   it('keeps one the user changed, which then declares the os the procedures start from', () => {
     const existing =
       "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract).$context<{ user: string }>()\n\nexport const getA = os.getA.handler(async () => {\n  return 'a'\n})\n"
-    expect(mergeProcedureFile(existing, generated, new Set(['../contract', '..']), retired)).toBe(
+    expect(mergeCode(existing, generated, new Set(['../contract', '..']), retired)).toBe(
       "import { implement } from '@orpc/server'\nimport { contract } from '../contract'\n\nconst os = implement(contract).$context<{ user: string }>()\n\nexport const getA=os.getA.handler(async()=>{\n  return 'a'\n})\n",
     )
   })
