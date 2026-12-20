@@ -69,7 +69,9 @@ function makeSchemaCodes(openapi: OpenAPI, config: WakuseiConfig) {
  * survive through `mergeProcedureFile`, and those a procedure has in another existing file are
  * carried into the file of its group (`carryMovedProcedures`). A `.ts` file no group takes is
  * deleted, but for a second file of a group that still holds what could not be carried.
- * `retired` lists the statements the generator wrote before and writes no more.
+ * `retired` lists the statements the generator wrote before and writes no more. A procedure
+ * whose name the code of its file binds otherwise (a helper of that name), or one that
+ * cannot be carried, stops the run before it writes a file.
  */
 function writeHandlerFiles(
   dir: string,
@@ -85,15 +87,28 @@ function writeHandlerFiles(
     const generated = new Map(
       [...groups].map(([group, operations]) => [group, makeCode(operations)] as const),
     )
+    const merged = new Map(
+      [...generated].map(([group, code]) => {
+        const file = fileOf.get(group)
+        const own = file === undefined ? undefined : existing.get(file)
+        const result =
+          own === undefined
+            ? { code, conflicts: [] }
+            : mergeProcedureFile(own, code, managed, retired)
+        return [group, { file: file ?? `${group}.ts`, ...result }] as const
+      }),
+    )
+    const clashes = [...merged.values()].flatMap(({ file, conflicts }) =>
+      conflicts.map((name) => `${file}: ${name}`),
+    )
+    if (clashes.length > 0) {
+      yield* new HandlerMergeError({
+        message: `cannot write a procedure under a name its handler file already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n${clashes.map((clash) => `  ${clash}`).join('\n')}`,
+      })
+    }
     const { codes, kept, conflicts } = carryMovedProcedures(
       handlerFiles,
-      new Map(
-        [...generated].map(([group, code]) => {
-          const file = fileOf.get(group)
-          const own = file === undefined ? undefined : existing.get(file)
-          return [group, own === undefined ? code : mergeProcedureFile(own, code, managed, retired)]
-        }),
-      ),
+      new Map([...merged].map(([group, { code }]) => [group, code] as const)),
       managed,
       retired,
       generatedErrorCodes([...generated.values()]),

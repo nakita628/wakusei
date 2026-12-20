@@ -238,7 +238,9 @@ function routeOf(procedure: Procedure) {
  * document loses the path that held it, and the handler written under it must not move with
  * it. A procedure whose route no existing one declares (a contract implementation, which
  * declares none; a path that was renamed; a new prefix) is the one of the same name, unless
- * that one already went to the procedure of its own route.
+ * that one already went to the procedure of its own route, or is no procedure: an export whose
+ * chain has no `.handler(...)` (a helper, `export const getPetsCount = () => …`) is the user's
+ * code, which a new route of its name does not take over.
  */
 function matchProcedures(existing: readonly Procedure[], generated: readonly Procedure[]) {
   // Reversed, so that of two procedures declaring one route the first is kept.
@@ -248,7 +250,11 @@ function matchProcedures(existing: readonly Procedure[], generated: readonly Pro
       return route === undefined ? [] : [[route, procedure] as const]
     }),
   )
-  const byName = new Map(existing.map((procedure) => [procedure.name, procedure] as const))
+  const byName = new Map(
+    existing.flatMap((procedure) =>
+      findCall(procedure, 'handler') === undefined ? [] : [[procedure.name, procedure] as const],
+    ),
+  )
   const routed = new Map(
     generated.flatMap((procedure) => {
       const route = routeOf(procedure)
@@ -661,6 +667,11 @@ function statementText(code: string, statements: Program['body'], index: number)
  * as it was written goes, as a statement the generator writes now would; one the user
  * changed is theirs.
  *
+ * A procedure whose name the user's code binds (a helper of that name, exported or not, that
+ * is no procedure, or an import of a module the generator does not own) cannot be written
+ * beside it, and the user's code is not the merge's to drop: the file is answered as it is,
+ * with the name in `conflicts`, for the run to stop on before it writes a file.
+ *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
  * is instead, and the merge is taken up on the first run after it parses again.
@@ -670,9 +681,9 @@ export function mergeProcedureFile(
   generated: string,
   managed: ReadonlySet<string> = new Set(),
   retired: readonly string[] = [],
-) {
+): { readonly code: string; readonly conflicts: readonly string[] } {
   const existingFile = parse(existing)
-  if (existingFile.errors.length > 0) return existing
+  if (existingFile.errors.length > 0) return { code: existing, conflicts: [] }
   const generatedFile = parse(generated)
   const existingProcedures = procedures(existingFile)
   const generatedProcedures = procedures(generatedFile)
@@ -739,7 +750,9 @@ export function mergeProcedureFile(
       },
     ]
   })
-  if (existingProcedures.length === 0 && kept.length === 0) return generated
+  if (existingProcedures.length === 0 && kept.length === 0) {
+    return { code: generated, conflicts: [] }
+  }
   const owned = new Set([...managed, ...importsOf(generatedFile).map((decl) => decl.source.value)])
   // The names the user's code binds: by an import the generator does not own, or by a
   // statement of the user's.
@@ -749,6 +762,10 @@ export function mergeProcedureFile(
       .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
     ...kept.flatMap((entry) => declaredNames(entry.statement)),
   ])
+  const conflicts = generatedProcedures
+    .map((procedure) => procedure.name)
+    .filter((name) => users.has(name))
+  if (conflicts.length > 0) return { code: existing, conflicts }
   // A stable sort: the statements that go to one place keep their order.
   const placed = [
     ...kept,
@@ -783,7 +800,10 @@ export function mergeProcedureFile(
     ),
   )
   const imports = mergeImports(existingFile, generatedFile, owned, wanted)
-  return `${[imports, ...parts].filter((part) => part !== '').join('\n\n')}\n`
+  return {
+    code: `${[imports, ...parts].filter((part) => part !== '').join('\n\n')}\n`,
+    conflicts: [],
+  }
 }
 
 /**
