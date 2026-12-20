@@ -311,3 +311,46 @@ export const postPostsPostIdAttachments = os
       ...(input.caption === undefined ? {} : { caption: input.caption }),
     }
   })
+
+export const postPostsPostIdEvents = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/events',
+      successDescription: 'Recorded',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    v.object({
+      params: v.object({
+        postId: v.pipe(
+          v.string(),
+          v.regex(/^-?(?:0|[1-9]\d*)$/),
+          v.metadata({ type: 'integer', minimum: 1 }),
+          v.transform((input) => globalThis.Number(input)),
+          v.number(),
+          v.safeInteger(),
+          v.minValue(1),
+        ),
+      }),
+      body: v.pipe(
+        v.looseObject({ note: v.exactOptional(v.nullable(v.string())) }),
+        v.check((input) => ['payload'].every((key) => globalThis.Object.hasOwn(input, key))),
+      ),
+    }),
+  )
+  .output(
+    v.object({
+      postId: v.pipe(v.number(), v.integer()),
+      payload: v.any(),
+      note: v.exactOptional(v.nullable(v.string())),
+    }),
+  )
+  .handler(async ({ input }) => {
+    return {
+      postId: input.params.postId,
+      payload: input.body.payload,
+      ...(input.body.note === undefined ? {} : { note: input.body.note }),
+    }
+  })

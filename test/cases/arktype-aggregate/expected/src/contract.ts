@@ -234,6 +234,31 @@ export const contract = {
       }),
     )
     .output(type({ name: 'string', size: 'number.integer >= 0', 'caption?': 'string' })),
+  postPostsPostIdEvents: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/events',
+        successDescription: 'Recorded',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      type({
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        body: type({ 'note?': 'string | null', payload: 'unknown' }),
+      }),
+    )
+    .output(type({ postId: 'number.integer', payload: 'unknown', 'note?': 'string | null' })),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(type({ id: type('string') }))

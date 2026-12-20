@@ -57,6 +57,16 @@ export const postPostsPostIdAttachments = os.handler(async ({ input }) => {
   }
 })
 
+// A body that requires a key it has no property for stays apart from the path parameter: the
+// key arrives with its value, `null` included.
+export const postPostsPostIdEvents = os.handler(async ({ input }) => {
+  return {
+    postId: input.params.postId,
+    payload: input.body.payload,
+    ...(input.body.note === undefined ? {} : { note: input.body.note }),
+  }
+})
+
 // An expression body: the whole argument of `.handler(...)` is the user's, not only a block.
 export const putPostsPostIdRatings = os.handler(async ({ input }) =>
   input.query?.replace === true ? input.body : [input.params.postId, ...input.body],

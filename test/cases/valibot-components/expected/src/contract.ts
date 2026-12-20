@@ -263,6 +263,41 @@ export const contract = {
         caption: v.exactOptional(v.string()),
       }),
     ),
+  postPostsPostIdEvents: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/events',
+        successDescription: 'Recorded',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      v.object({
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        body: v.pipe(
+          v.looseObject({ note: v.exactOptional(v.nullable(v.string())) }),
+          v.check((input) => ['payload'].every((key) => globalThis.Object.hasOwn(input, key))),
+        ),
+      }),
+    )
+    .output(
+      v.object({
+        postId: v.pipe(v.number(), v.integer()),
+        payload: v.any(),
+        note: v.exactOptional(v.nullable(v.string())),
+      }),
+    ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(v.object({ id: v.string() }))

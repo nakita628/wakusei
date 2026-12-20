@@ -137,6 +137,32 @@ paths:
                   name: { type: string }
                   size: { type: integer, minimum: 0 }
                   caption: { type: string }
+  # A body that requires a key it has no property for: it stays apart from the path parameter,
+  # so the key is required, and its value, whatever it is, reaches the handler.
+  /posts/{postId}/events:
+    post:
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payload]
+              properties: { note: { type: [string, 'null'] } }
+      responses:
+        '200':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [postId, payload]
+                properties:
+                  postId: { type: integer }
+                  payload: {}
+                  note: { type: [string, 'null'] }
   /users/{id}:
     get:
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
