@@ -54,3 +54,11 @@ export const postPostsPostIdAttachments = os.postPostsPostIdAttachments.handler(
     }
   },
 )
+
+export const postPostsPostIdEvents = os.postPostsPostIdEvents.handler(async ({ input }) => {
+  return {
+    postId: input.params.postId,
+    payload: input.body.payload,
+    ...(input.body.note === undefined ? {} : { note: input.body.note }),
+  }
+})

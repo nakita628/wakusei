@@ -247,3 +247,39 @@ export const postPostsPostIdAttachments = os
       ...(input.caption === undefined ? {} : { caption: input.caption }),
     }
   })
+
+export const postPostsPostIdEvents = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/events',
+      successDescription: 'Recorded',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      body: z
+        .looseObject({ note: z.string().nullable().exactOptional() })
+        .refine((val) => ['payload'].every((key) => globalThis.Object.hasOwn(val, key))),
+    }),
+  )
+  .output(
+    z.object({ postId: z.int(), payload: z.any(), note: z.string().nullable().exactOptional() }),
+  )
+  .handler(async ({ input }) => {
+    return {
+      postId: input.params.postId,
+      payload: input.body.payload,
+      ...(input.body.note === undefined ? {} : { note: input.body.note }),
+    }
+  })

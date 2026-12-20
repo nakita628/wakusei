@@ -178,17 +178,21 @@ function isObjectType(type: Schema['type']) {
 
 /**
  * Whether the properties of a body can join the parameters' fields: it has properties, it is
- * an object and nothing else, and every keyword of it (of its component, for a `$ref`, and
- * beside the `$ref`) is one the fields check.
+ * an object and nothing else, every keyword of it (of its component, for a `$ref`, and beside
+ * the `$ref`) is one the fields check, and every key its `required` names is one of its
+ * properties. A key with no property has no field to require it: `required: [payload]` beside
+ * no `payload` property would let a request without `payload` through, and drop its value.
  */
 function isJoinable(body: Schema, resolved: Schema | undefined) {
   if (resolved?.properties === undefined) return false
+  const { properties } = resolved
   return [body, resolved].every(
     (schema) =>
       isObjectType(schema.type) &&
       Object.keys(schema).every(
         (key) => JOINABLE.has(key) || ANNOTATIONS.has(key) || key.startsWith('x-'),
-      ),
+      ) &&
+      (schema.required ?? []).every((key) => Object.hasOwn(properties, key)),
   )
 }
 
@@ -228,11 +232,11 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * it is; next to parameters, its properties join theirs in one object.
  *
  * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
- * of `additionalProperties` only), one that checks its properties together (see
- * {@link isJoinable}), and parameters the compact input would lose (see
- * {@link isLostInCompact}) keep the request in its parts instead, which is oRPC's `detailed`
- * input structure: `{params:{…},query:{…},body:…}`, each part present when the operation has
- * it, and `body` required when the request body is.
+ * of `additionalProperties` only), one that requires a key it has no property for, one that
+ * checks its properties together (see {@link isJoinable}), and parameters the compact input
+ * would lose (see {@link isLostInCompact}) keep the request in its parts instead, which is
+ * oRPC's `detailed` input structure: `{params:{…},query:{…},body:…}`, each part present when
+ * the operation has it, and `body` required when the request body is.
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const adapter = makeAdapter(context.lib)

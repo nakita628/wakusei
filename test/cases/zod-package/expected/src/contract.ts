@@ -211,6 +211,34 @@ export const contract = {
     .output(
       z.object({ name: z.string(), size: z.int().min(0), caption: z.string().exactOptional() }),
     ),
+  postPostsPostIdEvents: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/events',
+        successDescription: 'Recorded',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        body: z
+          .looseObject({ note: z.string().nullable().exactOptional() })
+          .refine((val) => ['payload'].every((key) => globalThis.Object.hasOwn(val, key))),
+      }),
+    )
+    .output(
+      z.object({ postId: z.int(), payload: z.any(), note: z.string().nullable().exactOptional() }),
+    ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(z.object({ id: z.string() }))

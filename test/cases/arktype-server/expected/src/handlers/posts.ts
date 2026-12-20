@@ -282,3 +282,36 @@ export const postPostsPostIdAttachments = os
       ...(input.caption === undefined ? {} : { caption: input.caption }),
     }
   })
+
+export const postPostsPostIdEvents = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/events',
+      successDescription: 'Recorded',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    type({
+      params: type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+      }),
+      body: type({ 'note?': 'string | null', payload: 'unknown' }),
+    }),
+  )
+  .output(type({ postId: 'number.integer', payload: 'unknown', 'note?': 'string | null' }))
+  .handler(async ({ input }) => {
+    return {
+      postId: input.params.postId,
+      payload: input.body.payload,
+      ...(input.body.note === undefined ? {} : { note: input.body.note }),
+    }
+  })

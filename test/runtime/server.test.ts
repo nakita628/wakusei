@@ -184,6 +184,21 @@ describe.each([
     })
   })
 
+  it('requires a body key that has no property, and hands its value over as it was sent', async () => {
+    const request = await makeRequest(name)
+    expect(await request('POST', '/posts/3/events', {})).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+    expect(await request('POST', '/posts/3/events', { payload: null })).toStrictEqual({
+      status: 200,
+      body: { postId: 3, payload: null },
+    })
+    expect(
+      await request('POST', '/posts/3/events', { payload: 'hello', note: null }),
+    ).toStrictEqual({ status: 200, body: { postId: 3, payload: 'hello', note: null } })
+  })
+
   it('answers with the status the handler picks, and the header that status requires', async () => {
     const request = await makeRequest(name)
     expect(await request('POST', '/posts/5/likes')).toStrictEqual({
