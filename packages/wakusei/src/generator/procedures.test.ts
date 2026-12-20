@@ -827,6 +827,47 @@ describe('header parameters and form bodies', () => {
     )
   })
 
+  it.each([
+    ['X-Region', 'x-region'],
+    ['x-region', 'X-Region'],
+  ])(
+    "takes the operation's header over the Path Item's %s when it is named %s, in both modes",
+    (inherited, own) => {
+      const ops = operationsOf({
+        '/items': {
+          parameters: [{ name: inherited, in: 'header', schema: { type: 'string' } }],
+          get: {
+            parameters: [
+              {
+                name: own,
+                in: 'header',
+                required: true,
+                schema: { type: 'string', enum: ['east', 'west'] },
+              },
+            ],
+            responses: { '204': { description: 'No Content' } },
+          },
+        },
+      })
+      expect(ops[0]?.parameters).toStrictEqual([
+        {
+          name: own,
+          in: 'header',
+          required: true,
+          schema: { type: 'string', enum: ['east', 'west'] },
+        },
+      ])
+      const chain =
+        'meta(openapi({method:"GET",path:"/items",successStatus:204,inputStructure:"detailed"})).input(z.object({headers:z.object({"x-region":z.enum(["east","west"])})}))'
+      expect(makeServerProcedures(ops, context)).toBe(
+        `export const getItems=os.${chain}.handler(async({input})=>{})`,
+      )
+      expect(makeContract(ops, context)).toBe(
+        `export const contract={getItems:oc.${chain}} as const`,
+      )
+    },
+  )
+
   it('reads the values of a URL-encoded body from text', () => {
     const ops = operationsOf({
       '/login': {

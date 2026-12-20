@@ -226,7 +226,7 @@ export const postPetsId = os
   .handler(async ({ input }) => {})
 ```
 
-`params`, `query` and `headers` are there when the operation has them, and `body` is required when the request body is. A header is named in lower case, as oRPC reads it; `Accept`, `Content-Type` and `Authorization` are no parameters, as OpenAPI ignores them. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
+`params`, `query` and `headers` are there when the operation has them, and `body` is required when the request body is. A header is named in lower case, as oRPC reads it, so the operation's declaration of a header overrides the Path Item's in any case (`x-region` over `X-Region`); `Accept`, `Content-Type` and `Authorization` are no parameters, as OpenAPI ignores them. A body whose properties join the parameters keeps `type`, `properties`, `required` and annotations; its `additionalProperties` is not checked there, since the parameters are in the same object.
 
 The JSON request body, and the output, are the schemas of `application/json`, or of a media type that differs from it only in case or in parameters (`application/json; charset=utf-8`), as oRPC reads a body. A `+json` type such as `application/problem+json` is not read: oRPC takes such a body as a file, not as JSON.
 
