@@ -182,9 +182,14 @@ function isObjectType(type: Schema['type']) {
  * the `$ref`) is one the fields check, and every key its `required` names is one of its
  * properties. A key with no property has no field to require it: `required: [payload]` beside
  * no `payload` property would let a request without `payload` through, and drop its value.
+ *
+ * `properties` beside a `$ref` check each property a second time, with the component's: the
+ * fields are built from the component's alone, so such a body is not joined, and both schemas
+ * apply to it as a whole.
  */
 function isJoinable(body: Schema, resolved: Schema | undefined) {
   if (resolved?.properties === undefined) return false
+  if (body.$ref !== undefined && body.properties !== undefined) return false
   const { properties } = resolved
   return [body, resolved].every(
     (schema) =>
@@ -233,7 +238,8 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  *
  * A body that has no properties to join them with (an array, a string, a `oneOf`, an object
  * of `additionalProperties` only), one that requires a key it has no property for, one that
- * checks its properties together (see {@link isJoinable}), and parameters the compact input
+ * checks its properties together or has `properties` beside its `$ref` (see {@link isJoinable}),
+ * and parameters the compact input
  * would lose (see {@link isLostInCompact}) keep the request in its parts instead, which is
  * oRPC's `detailed` input structure: `{params:{…},query:{…},body:…}`, each part present when
  * the operation has it, and `body` required when the request body is.

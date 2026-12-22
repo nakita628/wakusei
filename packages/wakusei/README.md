@@ -212,7 +212,7 @@ Path, query and header parameters and the request body make up the input of a pr
 - A body alone is the input as it is.
 - Parameters alone are one object, a field per parameter.
 - Parameters next to an object body are one object too: the properties of the body join the parameters.
-- Header parameters, query parameters of a method other than GET and HEAD (oRPC's compact input reads the query of those only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), that requires a key it has no property for (`required: [payload]` without a `payload` property, whose value can be anything), or whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`):
+- Header parameters, query parameters of a method other than GET and HEAD (oRPC's compact input reads the query of those only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), that requires a key it has no property for (`required: [payload]` without a `payload` property, whose value can be anything), whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`), or that has `properties` beside its `$ref` (which check each property with the component's):
 
 ```ts
 export const postPetsId = os
