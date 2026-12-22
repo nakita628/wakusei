@@ -457,7 +457,7 @@ export const client: JsonifiedClient<RouterContractClient<typeof contract>> = cr
 )
 ```
 
-The link is found wherever it is built (`const link = new OpenAPILink(...)` on a line of its own works). Options that are not an object literal are left alone, and so is a file that does not parse. A file with no `OpenAPILink` or no `client` in it is written anew.
+The link is the one `client` is built from: written in its declaration, or in a `const` of its own that the declaration names (`const link = new OpenAPILink(...)`, then `createORPCClient(link)`). Another `OpenAPILink` of the file, of a second client say, is yours and stays as it is, before `client` or after it. When `client` is built another way, the one `OpenAPILink` of the file is its link; with several, the run cannot tell which, and stops before it writes the file. Options that are not an object literal are left alone, and so is a file that does not parse. A file with no `OpenAPILink` or no `client` in it is written anew.
 
 ### TanStack Query
 
