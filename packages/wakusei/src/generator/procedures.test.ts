@@ -750,6 +750,42 @@ describe('a $ref with keywords beside it', () => {
     )
   })
 
+  it('keeps the request in its parts for properties beside the $ref, both schemas checking the body', () => {
+    // The component requires `profile`; the properties beside the `$ref` require its `city`.
+    const { operations: ops, context: ctx } = makeColliding(
+      {
+        Pet: {
+          type: 'object',
+          required: ['profile'],
+          properties: { profile: { type: 'object', properties: { city: { type: 'string' } } } },
+        },
+      },
+      {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: json({
+            $ref: '#/components/schemas/Pet',
+            properties: {
+              profile: {
+                type: 'object',
+                required: ['city'],
+                properties: { city: { type: 'string' } },
+              },
+            },
+          }),
+        },
+        responses: { '204': { description: 'No Content' } },
+      },
+    )
+    const chain =
+      'meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),body:z.intersection(PetSchema,z.object({profile:z.object({city:z.string()}).exactOptional()}))}))'
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=os.${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(`export const contract={postPetsId:oc.${chain}} as const`)
+  })
+
   it('names a component whose name collides by its identifier', () => {
     const { operations: ops, context: ctx } = makeColliding(
       { pet: { type: 'object' }, Pet: PET },
