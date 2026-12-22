@@ -1,6 +1,5 @@
 import { Result } from 'effect'
 import type {
-  Components,
   Header,
   OpenAPI,
   Operation,
@@ -11,7 +10,7 @@ import type {
   Responses,
   Schema,
 } from 'oas-truth'
-import { schemaRefToName } from 'oas-truth'
+import { resolveParameter, resolveRequestBody, resolveResponse, schemaRefToName } from 'oas-truth'
 
 /** The methods of a Path Item an oRPC route can declare. */
 const HTTP_METHODS = ['get', 'head', 'post', 'put', 'delete', 'patch'] as const
@@ -108,31 +107,30 @@ function makeSuccessStatus(method: HttpMethod, responses: Operation['responses']
 
 /**
  * The responses of `responses` whose status is `from` or above and below `to`, in the order
- * of their statuses, each with its `$ref` resolved. A key that is no status (`default`, `4XX`)
- * and a reference that does not resolve are left out.
+ * of their statuses, each with its `$ref` followed to the Response Object it names (an alias
+ * of `components.responses` with a description of its own too). A key that is no status
+ * (`default`, `4XX`) and a reference that does not resolve are left out.
  */
 function makeResponsesBetween(
   responses: Operation['responses'] | undefined,
-  components: Components | undefined,
+  openapi: OpenAPI,
   from: number,
   to: number,
 ) {
   return Object.entries(responses ?? {})
-    .map(([key, raw]) => ({
-      status: Number(key),
-      response: resolveRef(raw, components?.responses),
-    }))
+    .map(([key, raw]) => ({ status: Number(key), resolved: resolveResponse(raw, openapi) }))
     .filter(({ status }) => Number.isInteger(status) && status >= from && status < to)
     .toSorted((a, b) => a.status - b.status)
-    .flatMap(({ status, response }) => (response === undefined ? [] : [{ status, response }]))
+    .flatMap(({ status, resolved }) => (resolved.ok ? [{ status, response: resolved.value }] : []))
 }
 
 /** Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}). */
 function makeSuccessResponses(
   responses: Operation['responses'] | undefined,
-  components: Components | undefined,
+  openapi: OpenAPI,
 ): readonly SuccessResponse[] {
-  return makeResponsesBetween(responses, components, 200, 300).map(({ status, response }) => {
+  const components = openapi.components
+  return makeResponsesBetween(responses, openapi, 200, 300).map(({ status, response }) => {
     const headers = Object.entries(response.headers ?? {}).flatMap(([name, raw]) => {
       const header = resolveRef(raw, components?.headers)
       return header === undefined || !isInline(header) || name.toLowerCase() === 'content-type'
@@ -152,9 +150,9 @@ function makeSuccessResponses(
 /** Every 4xx and 5xx response of `responses`, in the order of their statuses (see {@link ErrorResponse}). */
 function makeErrorResponses(
   responses: Operation['responses'] | undefined,
-  components: Components | undefined,
+  openapi: OpenAPI,
 ): readonly ErrorResponse[] {
-  return makeResponsesBetween(responses, components, 400, 600).map(({ status, response }) => ({
+  return makeResponsesBetween(responses, openapi, 400, 600).map(({ status, response }) => ({
     status,
     description: response.description === '' ? undefined : response.description,
     body: getErrorBodySchema(response.content),
@@ -243,14 +241,15 @@ function makeOperationInfos(
   pathItem: PathItem,
   openapi: OpenAPI,
 ): readonly OperationInfo[] {
-  const components = openapi.components
   return HTTP_METHODS.flatMap((method) => {
     const operation = pathItem[method]
     if (operation === undefined) return []
+    // A parameter, a request body and a response may each be a reference, and what it names
+    // another one with a description of its own: each is followed to the Object it names.
     const resolve = (raw: readonly (Parameter | Reference)[] | undefined) =>
       (raw ?? []).flatMap((p) => {
-        const parameter = resolveRef(p, components?.parameters)
-        return parameter === undefined ? [] : [parameter]
+        const resolved = resolveParameter(p, openapi)
+        return resolved.ok ? [resolved.value] : []
       })
     // An operation-level parameter overrides the Path Item's one with the same name and location.
     // A header's name is the same in any case, as HTTP reads it (and oRPC's input names it in
@@ -264,7 +263,13 @@ function makeOperationInfos(
     ]
     const responses = operation.responses
     const successStatus = makeSuccessStatus(method, responses)
-    const success = resolveRef(responses?.[String(successStatus)], components?.responses)
+    const successResponse = responses?.[String(successStatus)]
+    const success =
+      successResponse === undefined ? undefined : resolveResponse(successResponse, openapi)
+    const requestBody =
+      operation.requestBody === undefined
+        ? undefined
+        : resolveRequestBody(operation.requestBody, openapi)
     return [
       {
         method,
@@ -276,12 +281,14 @@ function makeOperationInfos(
         description: operation.description,
         deprecated: operation.deprecated,
         parameters,
-        requestBody: resolveRef(operation.requestBody, components?.requestBodies),
+        requestBody: requestBody?.ok === true ? requestBody.value : undefined,
         successStatus,
-        successDescription: makeSuccessDescription(success),
-        output: getJsonSchema(success?.content),
-        successResponses: makeSuccessResponses(responses, components),
-        errorResponses: makeErrorResponses(responses, components),
+        successDescription: makeSuccessDescription(
+          success?.ok === true ? success.value : undefined,
+        ),
+        output: getJsonSchema(success?.ok === true ? success.value.content : undefined),
+        successResponses: makeSuccessResponses(responses, openapi),
+        errorResponses: makeErrorResponses(responses, openapi),
       },
     ]
   })
