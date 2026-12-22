@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { parseConfig } from '../config/index.js'
 import { OpenAPIError } from '../openapi/index.js'
-import { ClientImportError } from './client.js'
+import { ClientImportError, ClientLinkError } from './client.js'
 import { HandlerMergeError } from './handler-files.js'
 import { orpc, RouteConflictError } from './index.js'
 import { PackageError } from './packages.js'
@@ -3254,5 +3254,68 @@ describe('failures', () => {
       }),
     )
     expect(fs.existsSync('web/src/client.ts')).toBe(false)
+  })
+
+  it('keeps the fetch of another client written before client, and sets that of client alone', async () => {
+    await generate({ mode: 'contract', client: {} })
+    const preview = `export const preview = createORPCClient(
+  new OpenAPILink(contract, {
+    origin: 'https://preview.example',
+    fetch: (url, init) => {
+      console.log('preview request')
+      return globalThis.fetch(url, init)
+    },
+  }),
+)
+
+`
+    const edited = read('src/lib/client.ts').replace(
+      'export const client',
+      `${preview}export const client`,
+    )
+    fs.writeFileSync('src/lib/client.ts', edited)
+    await generate({ mode: 'contract', client: {} })
+    expect(read('src/lib/client.ts')).toBe(edited)
+    await generate({ mode: 'contract', client: { credentials: 'omit' } })
+    expect(read('src/lib/client.ts')).toBe(
+      edited.replace(
+        'new OpenAPILink(contract),',
+        `new OpenAPILink(contract, {
+    fetch: (url, init) => globalThis.fetch(url, { ...init, credentials: 'omit' }),
+  }),`,
+      ),
+    )
+  })
+
+  it('fails with ClientLinkError before it writes the client when no one link is that of client', async () => {
+    await generate({ mode: 'contract', client: {} })
+    const edited = `${read('src/lib/client.ts').replace(
+      'createORPCClient(\n  new OpenAPILink(contract),\n)',
+      'createORPCClient(makeLink())',
+    )}
+function makeLink() {
+  return new OpenAPILink(contract)
+}
+
+export const preview = createORPCClient(new OpenAPILink(contract))
+`
+    fs.writeFileSync('src/lib/client.ts', edited)
+    const config = await Effect.runPromise(
+      parseConfig({
+        input: 'openapi.yaml',
+        mode: 'contract',
+        output: '.',
+        client: { credentials: 'omit' },
+      }),
+    )
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(config), NodeFileSystem.layer)),
+    )
+    expect(error).toStrictEqual(
+      new ClientLinkError({
+        message: `cannot update ${path.resolve('src/lib/client.ts')}: it has 2 OpenAPILink, and none of them can be read as the link of \`client\`: build the link in the declaration of \`client\`, or in a const of its own that the declaration names.`,
+      }),
+    )
+    expect(read('src/lib/client.ts')).toBe(edited)
   })
 })

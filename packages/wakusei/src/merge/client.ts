@@ -3,7 +3,7 @@ import type { ImportDeclaration, Node, ObjectExpression } from 'oxc-parser'
 import { descendantsWhere, parseSource, textOf } from '../helper/syntax.js'
 
 /** A named import the client file needs: `import { name } from 'source'`, or `import type`. */
-export type ClientImport = {
+type ClientImport = {
   readonly source: string
   readonly name: string
   readonly type?: boolean
@@ -67,11 +67,7 @@ function propertyName(key: Node) {
  * that is there is replaced, a missing one is written first, and the properties the config
  * does not set stay as they are.
  */
-function optionEdits(
-  code: string,
-  link: Node & { readonly type: 'NewExpression' },
-  options: ClientParts['options'],
-): readonly Edit[] {
+function optionEdits(code: string, link: Link, options: ClientParts['options']): readonly Edit[] {
   if (options.length === 0) return []
   const [contract, argument] = link.arguments
   const written = (missing: ClientParts['options']) =>
@@ -176,27 +172,82 @@ function tanstackQueryEdits(code: string, body: readonly Node[], wanted: boolean
   return [statement, ...unused].map((node) => ({ start: node.start, end: node.end, text: '' }))
 }
 
+type Link = Node & { readonly type: 'NewExpression' }
+
+/** Every `new OpenAPILink(...)` in `node`, in the order they are written. */
+function linksIn(node: Node) {
+  return descendantsWhere(
+    node,
+    (candidate): candidate is Link =>
+      candidate.type === 'NewExpression' &&
+      candidate.callee.type === 'Identifier' &&
+      candidate.callee.name === 'OpenAPILink',
+  )
+}
+
+/** What the top-level variable `name` is initialized with, exported or not. */
+function initializerOf(body: readonly Node[], name: string) {
+  return body
+    .flatMap((statement) => {
+      const declaration =
+        statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+      return declaration?.type === 'VariableDeclaration' ? declaration.declarations : []
+    })
+    .find((declarator) => declarator.id.type === 'Identifier' && declarator.id.name === name)?.init
+}
+
+/**
+ * The links `client` is built from: the ones written in its initializer, else the ones in the
+ * initializer of each top-level variable it names (`const link = new OpenAPILink(...)`, then
+ * `createORPCClient(link)`). A link of another client of the file is none of them.
+ */
+function clientLinks(body: readonly Node[]) {
+  const initializer = initializerOf(body, 'client')
+  if (initializer === undefined || initializer === null) return []
+  const written = linksIn(initializer)
+  if (written.length > 0) return written
+  const names = new Set(
+    descendantsWhere(
+      initializer,
+      (node): node is Node & { readonly type: 'Identifier' } => node.type === 'Identifier',
+    ).map((identifier) => identifier.name),
+  )
+  return [...names].flatMap((name) => {
+    const named = initializerOf(body, name)
+    return named === undefined || named === null ? [] : linksIn(named)
+  })
+}
+
+/** The client file brought up to the config, else why it cannot be. */
+type MergedClient = { readonly code: string } | { readonly problem: string }
+
 /**
  * Brings an existing client file up to the config while keeping what the user wrote in it:
  * the other options of the link (`headers`, `interceptors`, `plugins`, …), a client context,
  * the type of the client, their own imports and statements. Only what `parts` decides is
  * written: the imports it needs, the options it sets, and whether `orpc` is exported.
  *
- * A file that does not parse is returned as it is, as a handler file is. One without the
+ * The options are those of the link `client` is built from (see {@link clientLinks}), else of
+ * the one link of the file. A file with another link beside it (of a second client, say)
+ * keeps that one as it is, and a file where no one link is that of `client` is a `problem`:
+ * the options of the config would be written into a link of the user's.
+ *
+ * A file that does not parse is returned as it is, as a handler file is. One without a
  * link or the client is not the generator's file any more, and is written anew.
  */
-export function mergeClientFile(existing: string, parts: ClientParts) {
+export function mergeClientFile(existing: string, parts: ClientParts): MergedClient {
   const { program, errors } = parseSource(existing)
-  if (errors.length > 0) return existing
-  const [link] = descendantsWhere(
-    program,
-    (node): node is Node & { readonly type: 'NewExpression' } =>
-      node.type === 'NewExpression' &&
-      node.callee.type === 'Identifier' &&
-      node.callee.name === 'OpenAPILink',
-  )
-  if (link === undefined || declarationOf(program.body, 'client') === undefined) {
-    return makeClientFile(parts)
+  if (errors.length > 0) return { code: existing }
+  const all = linksIn(program)
+  if (all.length === 0 || declarationOf(program.body, 'client') === undefined) {
+    return { code: makeClientFile(parts) }
+  }
+  const named = clientLinks(program.body)
+  const [link, ...others] = named.length === 0 ? all : named
+  if (link === undefined || others.length > 0) {
+    return {
+      problem: `it has ${all.length} OpenAPILink, and ${named.length === 0 ? 'none' : `${named.length}`} of them can be read as the link of \`client\`: build the link in the declaration of \`client\`, or in a const of its own that the declaration names`,
+    }
   }
   const edits = [
     ...importEdits(existing, program.body, parts.imports),
@@ -204,10 +255,12 @@ export function mergeClientFile(existing: string, parts: ClientParts) {
     ...tanstackQueryEdits(existing, program.body, parts.tanstackQuery),
   ]
   // Applied from the end, so that an edit does not move the positions of those before it.
-  return edits
-    .toSorted((a, b) => b.start - a.start)
-    .reduce(
-      (code, edit) => `${code.slice(0, edit.start)}${edit.text}${code.slice(edit.end)}`,
-      existing,
-    )
+  return {
+    code: edits
+      .toSorted((a, b) => b.start - a.start)
+      .reduce(
+        (code, edit) => `${code.slice(0, edit.start)}${edit.text}${code.slice(edit.end)}`,
+        existing,
+      ),
+  }
 }

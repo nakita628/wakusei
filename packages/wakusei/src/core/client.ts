@@ -16,6 +16,15 @@ export class ClientImportError extends Data.TaggedError('ClientImportError')<{
 }> {}
 
 /**
+ * The client file that is there has several `OpenAPILink`, and no one of them can be read as
+ * the link of `client`: the run stops before it writes the options of the config into a link
+ * of the user's.
+ */
+export class ClientLinkError extends Data.TaggedError('ClientLinkError')<{
+  readonly message: string
+}> {}
+
+/**
  * The `origin` of the link, and what it imports. The link takes the origin of the page when
  * it is given none, so the default writes nothing. A variable is asserted present: the
  * deployment sets it, and a fallback would only hide its absence. A property of an
@@ -103,7 +112,12 @@ export function writeClient(
     const parts = makeClientParts(client, specifier)
     // A client that is there is kept: the link takes options the config knows nothing of.
     const existing = yield* readFile(file)
-    const code = existing === null ? makeClientFile(parts) : mergeClientFile(existing, parts)
+    const merged =
+      existing === null ? { code: makeClientFile(parts) } : mergeClientFile(existing, parts)
+    if ('problem' in merged) {
+      return yield* new ClientLinkError({ message: `cannot update ${file}: ${merged.problem}.` })
+    }
+    const { code } = merged
     // A client that needs nothing is not written again: it may be one that does not parse.
     return yield* code === existing ? Effect.void : emit(code, file)
   })
