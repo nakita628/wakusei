@@ -9,6 +9,7 @@ import {
   makeOperations,
   makeSharedRoutes,
   makeSkippedOperations,
+  makeUnresolvedHeaders,
   makeUnresolvedPathItems,
 } from '../helper/operations.js'
 import { OpenAPIError, parseOpenAPI } from '../openapi/index.js'
@@ -62,8 +63,9 @@ export function orpc(config: WakuseiConfig) {
  * What {@link orpc} writes, as it says. A Path Item whose `$ref` goes round in a cycle or points
  * to no Path Item stops it before it writes a file, as an `OpenAPIError`: read as one without
  * operations, its procedures would look as if they had left the document, and the merge would
- * remove their handlers. So, in server mode, does a route two operations share (see
- * {@link RouteConflictError}).
+ * remove their handlers. So does a header of a 2xx response whose `$ref` cannot be followed to
+ * a Header Object: left out, a required header would go unchecked. So, in server mode, does a
+ * route two operations share (see {@link RouteConflictError}).
  */
 function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
   return Effect.gen(function* () {
@@ -71,6 +73,12 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
     if (unresolved.length > 0) {
       return yield* new OpenAPIError({
         message: `cannot follow the $ref of a Path Item to a Path Item of the document:\n${unresolved.map((entry) => `  ${entry}`).join('\n')}`,
+      })
+    }
+    const headers = makeUnresolvedHeaders(openapi)
+    if (headers.length > 0) {
+      return yield* new OpenAPIError({
+        message: `cannot follow the $ref of a response header to a Header Object of the document:\n${headers.map((entry) => `  ${entry}`).join('\n')}`,
       })
     }
     const shared = config.mode === 'server' ? makeSharedRoutes(openapi) : []

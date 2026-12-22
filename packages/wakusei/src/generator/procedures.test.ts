@@ -2,7 +2,12 @@ import { makeSchemaIdentifiers } from 'oas-truth'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { makeSkippedErrorResponses } from '../helper/errors.js'
-import { makeOperations, makeSharedRoutes, makeUnresolvedPathItems } from '../helper/operations.js'
+import {
+  makeOperations,
+  makeSharedRoutes,
+  makeUnresolvedHeaders,
+  makeUnresolvedPathItems,
+} from '../helper/operations.js'
 import {
   makeContract,
   makeContractImplementations,
@@ -1183,6 +1188,28 @@ describe('header parameters and form bodies', () => {
   })
 })
 
+/** `POST /pets` answering 201 with a `Location` header of `components.headers`, then `rest`. */
+function aliased(headers: unknown, rest: { readonly [status: string]: unknown } = {}) {
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Pets', version: '1' },
+    paths: {
+      '/pets': {
+        post: {
+          responses: {
+            '201': {
+              description: 'Created',
+              headers: { Location: { $ref: '#/components/headers/Link' } },
+            },
+            ...rest,
+          },
+        },
+      },
+    },
+    components: { headers },
+  }
+}
+
 describe('several 2xx responses, or one with a required header', () => {
   const PET = { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } }
   const INT =
@@ -1241,6 +1268,58 @@ describe('several 2xx responses, or one with a required header', () => {
     expect(makeContract(makeOperations(document as never), context)).toBe(
       `export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",outputStructure:"detailed"})).output(z.object({status:z.literal(200).meta({description:"OK"}),headers:z.object({"x-rate-limit":${INT},"x-trace":z.string().exactOptional()}),body:PetSchema}))} as const`,
     )
+  })
+
+  const TARGET = { required: true, schema: { type: 'string', minLength: 1 } }
+  const DESCRIBED = {
+    Target: TARGET,
+    Link: { $ref: '#/components/headers/Target', description: 'Created resource' },
+  }
+
+  it('requires the header of an alias with a description of its own, next to another status, in both modes', () => {
+    const ops = makeOperations(
+      aliased(DESCRIBED, { '204': { description: 'No Content' } }) as never,
+    )
+    const chain =
+      'meta(openapi({method:"POST",path:"/pets",outputStructure:"detailed"})).output(z.union([z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string().min(1)})}),z.object({status:z.literal(204).meta({description:"No Content"})})]))'
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const postPets=os.${chain}.handler(async()=>{})`,
+    )
+    expect(makeContract(ops, context)).toBe(`export const contract={postPets:oc.${chain}} as const`)
+  })
+
+  it('keeps the detailed output for the alias as the one 2xx response, as for the header it names', () => {
+    const chain =
+      'export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets",outputStructure:"detailed"})).output(z.object({status:z.literal(201).meta({description:"Created"}),headers:z.object({location:z.string().min(1)})}))} as const'
+    expect(makeContract(makeOperations(aliased(DESCRIBED) as never), context)).toBe(chain)
+    expect(makeContract(makeOperations(aliased({ Link: TARGET }) as never), context)).toBe(chain)
+    expect(makeUnresolvedHeaders(aliased(DESCRIBED) as never)).toStrictEqual([])
+  })
+
+  it('names each header whose $ref goes round in a cycle or points to no Header Object', () => {
+    const document = aliased(
+      {
+        Link: { $ref: '#/components/headers/Target', description: 'Created resource' },
+        Target: { $ref: '#/components/headers/Link' },
+      },
+      {
+        '200': {
+          description: 'OK',
+          headers: {
+            'X-Lost': { $ref: '#/components/headers/Lost' },
+            'Content-Type': { $ref: '#/components/headers/Lost' },
+          },
+        },
+        '404': {
+          description: 'Not Found',
+          headers: { 'X-Lost': { $ref: '#/components/headers/Lost' } },
+        },
+      },
+    )
+    expect(makeUnresolvedHeaders(document as never)).toStrictEqual([
+      'paths./pets.post.responses.200.headers.X-Lost: #/components/headers/Lost points to no Header Object',
+      'paths./pets.post.responses.201.headers.Location: #/components/headers/Link → #/components/headers/Target → #/components/headers/Link goes round in a cycle',
+    ])
   })
 
   it('leaves the body out of a response without content, and keeps one of another media type', () => {
