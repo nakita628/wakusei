@@ -47,8 +47,8 @@
     "coverage": "vp test --coverage"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.7",
-    "effect": "4.1.7",
+    "@effect/platform-node": "4.2.1",
+    "effect": "4.2.1",
     "oas-truth": "^0.24.5",
     "oxc-parser": "^0.162.0",
     "oxfmt": "^0.82.0"
