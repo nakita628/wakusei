@@ -2216,6 +2216,129 @@ describe('single-file output', () => {
       'export const deletePostsPostId = os',
     ])
   })
+
+  describe('a server module that is there', () => {
+    const PETS = `openapi: 3.1.0
+info: { title: Pets, version: '1' }
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pet' }
+components:
+  schemas:
+    Pet: { type: object, required: [name], properties: { name: { type: string } } }
+    Tag: { type: string }
+`
+    const GENERATED = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const PetSchema = z.object({ name: z.string() })
+
+export type PetSchema = z.infer<typeof PetSchema>
+
+export const TagSchema = z.string()
+
+export type TagSchema = z.infer<typeof TagSchema>
+
+export const getPets = os
+  .meta(openapi({ method: 'GET', path: '/pets' }))
+  .output(PetSchema)
+  .handler(async () => {})
+`
+    /** `GENERATED` with a handler, a helper it reads and an import of the user's. */
+    const IMPLEMENTED = GENERATED.replace(
+      "import * as z from 'zod'\n",
+      "import * as z from 'zod'\nimport { db } from './db'\n",
+    )
+      .replace(
+        'export const getPets = os',
+        '// The pets a page holds.\nconst LIMIT = 10\n\nexport const getPets = os',
+      )
+      .replace(
+        '.handler(async () => {})',
+        ".handler(async () => {\n    console.log('listed pets')\n    return db.first(LIMIT)\n  })",
+      )
+    const single = { input: 'pets.yaml', output: 'src/api.ts' }
+
+    it('keeps an implemented handler, a helper and an import across a run of the same document', async () => {
+      fs.writeFileSync('pets.yaml', PETS)
+      await generate(single)
+      expect(read('src/api.ts')).toBe(GENERATED)
+      fs.writeFileSync('src/api.ts', IMPLEMENTED)
+      await generate(single)
+      expect(read('src/api.ts')).toBe(IMPLEMENTED)
+    })
+
+    it('writes the schemas again as the document has them, and a new route as a stub, beside the handler', async () => {
+      fs.writeFileSync('pets.yaml', PETS)
+      await generate(single)
+      fs.writeFileSync('src/api.ts', IMPLEMENTED)
+      // `Pet` takes an `age`, `Owner` arrives, `Tag` leaves, and `/pets` takes a POST.
+      fs.writeFileSync(
+        'pets.yaml',
+        PETS.replace(
+          'Pet: { type: object, required: [name], properties: { name: { type: string } } }\n    Tag: { type: string }',
+          'Pet: { type: object, required: [name, age], properties: { name: { type: string }, age: { type: integer } } }\n    Owner: { type: string }',
+        ).replace(
+          'components:',
+          "    post:\n      responses:\n        '204': { description: Done }\ncomponents:",
+        ),
+      )
+      await generate(single)
+      const merged = IMPLEMENTED.replace(
+        'z.object({ name: z.string() })',
+        'z.object({ name: z.string(), age: z.int() })',
+      )
+        // A schema the document dropped stays, as a helper would, after the generator's.
+        .replace(
+          'export const TagSchema = z.string()',
+          'export const OwnerSchema = z.string()\n\nexport type OwnerSchema = z.infer<typeof OwnerSchema>\n\nexport const TagSchema = z.string()',
+        )
+      expect(read('src/api.ts')).toBe(`${merged}
+export const postPets = os
+  .meta(openapi({ method: 'POST', path: '/pets', successStatus: 204, successDescription: 'Done' }))
+  .handler(async () => {})
+`)
+      await generate(single)
+      expect(read('src/api.ts').split("console.log('listed pets')")).toHaveLength(2)
+    })
+
+    it('fails with HandlerMergeError before it writes the file when a new schema takes a name the user imports', async () => {
+      fs.writeFileSync('pets.yaml', PETS)
+      await generate(single)
+      const edited = IMPLEMENTED.replace('import { db }', 'import { db, OwnerSchema }')
+      fs.writeFileSync('src/api.ts', edited)
+      fs.writeFileSync(
+        'pets.yaml',
+        PETS.replace('    Tag: { type: string }', '    Owner: { type: string }'),
+      )
+      const parsed = await Effect.runPromise(parseConfig({ mode: 'server', ...single }))
+      const error = await Effect.runPromise(
+        Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+      )
+      expect(error).toStrictEqual(
+        new HandlerMergeError({
+          message: `cannot write a procedure or a schema under a name ${path.resolve('src/api.ts')} already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n  OwnerSchema`,
+        }),
+      )
+      expect(read('src/api.ts')).toBe(edited)
+    })
+
+    it('writes a contract again as the document has it', async () => {
+      fs.writeFileSync('pets.yaml', PETS)
+      await generate({ ...single, mode: 'contract' })
+      const contract = read('src/api.ts')
+      fs.writeFileSync('src/api.ts', `${contract}\nexport const stale = 1\n`)
+      await generate({ ...single, mode: 'contract' })
+      expect(read('src/api.ts')).toBe(contract)
+    })
+  })
 })
 
 describe('components', () => {

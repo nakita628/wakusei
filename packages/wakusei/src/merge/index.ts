@@ -627,6 +627,26 @@ function declaredNames(statement: Program['body'][number]): readonly string[] {
 }
 
 /**
+ * The names a top-level statement of the generator's declares, a schema and its type among
+ * them: those of {@link declaredNames}, each name a destructuring `const` binds
+ * (`const { Node } = scope(…).export()`), `type T = …` and `interface I {}`.
+ */
+function namesOf(statement: Program['body'][number]): readonly string[] {
+  const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+  if (node?.type === 'TSTypeAliasDeclaration' || node?.type === 'TSInterfaceDeclaration') {
+    return [node.id.name]
+  }
+  if (node?.type !== 'VariableDeclaration') return declaredNames(statement)
+  return node.declarations.flatMap((declarator) =>
+    descendantsWhere(
+      declarator.id,
+      (candidate): candidate is Node & { readonly type: 'Identifier' } =>
+        candidate.type === 'Identifier',
+    ).map((identifier) => identifier.name),
+  )
+}
+
+/**
  * The text of the top-level statement at `index`, with its comments: those on the lines
  * above it, up to the statement before, and one after it on its own line.
  */
@@ -672,6 +692,14 @@ function statementText(code: string, statements: Program['body'], index: number)
  * beside it, and the user's code is not the merge's to drop: the file is answered as it is,
  * with the name in `conflicts`, for the run to stop on before it writes a file.
  *
+ * `ownsDeclarations` is for a module that holds more of the generator's than its procedures,
+ * the schemas of a single-file output: every statement the generator writes beside the
+ * procedures is written again, read by a procedure or not, in place of the statement of the
+ * existing file that declares one of its names (a schema as an earlier run wrote it, which
+ * the document has changed since). The user's code cannot win such a name: one an import of
+ * theirs binds is in `conflicts` too. A declaration the generator no longer writes (a schema
+ * the document dropped) cannot be told from a helper, and stays.
+ *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
  * is instead, and the merge is taken up on the first run after it parses again.
@@ -681,12 +709,20 @@ export function mergeProcedureFile(
   generated: string,
   managed: ReadonlySet<string> = new Set(),
   retired: readonly string[] = [],
+  ownsDeclarations = false,
 ): { readonly code: string; readonly conflicts: readonly string[] } {
   const existingFile = parse(existing)
   if (existingFile.errors.length > 0) return { code: existing, conflicts: [] }
   const generatedFile = parse(generated)
   const existingProcedures = procedures(existingFile)
-  const generatedProcedures = procedures(generatedFile)
+  // Beside the procedures, a module of the generator's own declarations exports what is none:
+  // an `export const` without a handler, a schema.
+  const generatedProcedures = procedures(generatedFile).filter(
+    (procedure) => !ownsDeclarations || findCall(procedure, 'handler') !== undefined,
+  )
+  const generatedStatements = new Set<Program['body'][number]>(
+    generatedProcedures.map((procedure) => procedure.statement),
+  )
   const matches = matchProcedures(existingProcedures, generatedProcedures)
   const sections = generatedProcedures.flatMap((procedure) => {
     if (findCall(procedure, 'handler') === undefined) return []
@@ -708,12 +744,16 @@ export function mergeProcedureFile(
   })
   // What the generator writes beside the procedures (`const os=implement(contract)`).
   const preamble = generatedFile.program.body.filter(
-    (statement) => statement.type !== 'ImportDeclaration' && procedureOf(statement) === undefined,
+    (statement) =>
+      statement.type !== 'ImportDeclaration' &&
+      (procedureOf(statement) === undefined ||
+        (ownsDeclarations && !generatedStatements.has(statement))),
   )
   const preambleKeys = new Set([
     ...preamble.map((statement) => statementKey(generatedFile, statement)),
     ...retired.map(keyOf),
   ])
+  const ownedNames = new Set(ownsDeclarations ? preamble.flatMap(namesOf) : [])
   const matched = new Set([...matches.values()].map((procedure) => procedure.statement))
   // A procedure of the existing file: one the document still has, or a chain that ends in
   // a handler, of a procedure it no longer has. Either is the generator's to write.
@@ -731,7 +771,8 @@ export function mergeProcedureFile(
     if (
       statement.type === 'ImportDeclaration' ||
       isProcedure(statement) ||
-      preambleKeys.has(statementKey(existingFile, statement))
+      preambleKeys.has(statementKey(existingFile, statement)) ||
+      namesOf(statement).some((name) => ownedNames.has(name))
     ) {
       return []
     }
@@ -762,9 +803,10 @@ export function mergeProcedureFile(
       .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
     ...kept.flatMap((entry) => declaredNames(entry.statement)),
   ])
-  const conflicts = generatedProcedures
-    .map((procedure) => procedure.name)
-    .filter((name) => users.has(name))
+  const conflicts = [
+    ...generatedProcedures.map((procedure) => procedure.name),
+    ...ownedNames,
+  ].filter((name) => users.has(name))
   if (conflicts.length > 0) return { code: existing, conflicts }
   // A stable sort: the statements that go to one place keep their order.
   const placed = [
@@ -781,11 +823,12 @@ export function mergeProcedureFile(
       .filter((statement) => {
         const names = declaredNames(statement)
         return (
-          !names.some((name) => users.has(name)) &&
-          // A builder no procedure starts from any more is left out.
-          (names.length === 0 ||
-            restNames === undefined ||
-            names.some((name) => restNames.has(name)))
+          ownsDeclarations ||
+          (!names.some((name) => users.has(name)) &&
+            // A builder no procedure starts from any more is left out.
+            (names.length === 0 ||
+              restNames === undefined ||
+              names.some((name) => restNames.has(name))))
         )
       })
       .map((statement) => textOf(generated, statement)),
