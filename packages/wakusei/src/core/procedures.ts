@@ -264,18 +264,34 @@ export function writeTemplate(
 
 /**
  * Single-file mode (`output` is a `.ts` file): the schemas and the router (contract) or
- * the procedures (server) in one module, rewritten on every run.
+ * the procedures (server) in one module. A contract is the generator's alone, and is written
+ * again on every run. The procedures of a server hold the user's handlers: they are merged
+ * with the file that is there (`mergeProcedureFile`), whose schemas are written again as the
+ * document has them. A procedure or a schema whose name the code of the file binds otherwise
+ * stops the run before it writes the file.
  */
 export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: string) {
-  const context = makeContext(openapi, config)
-  const operations = makeOperations(openapi)
-  const parts = [
-    ...makeSchemaCodes(openapi, config),
-    config.mode === 'server'
-      ? makeServerProcedures(operations, context)
-      : makeContract(operations, context),
-  ].filter((part) => part !== '')
-  if (parts.length === 0) return Effect.void
-  const code = withImports(parts.join('\n\n'), makeLibraryImports(config.schema))
-  return emit(code, file)
+  return Effect.gen(function* () {
+    const context = makeContext(openapi, config)
+    const operations = makeOperations(openapi)
+    const parts = [
+      ...makeSchemaCodes(openapi, config),
+      config.mode === 'server'
+        ? makeServerProcedures(operations, context)
+        : makeContract(operations, context),
+    ].filter((part) => part !== '')
+    if (parts.length === 0) return
+    const code = withImports(parts.join('\n\n'), makeLibraryImports(config.schema))
+    const existing = config.mode === 'server' ? yield* readFile(file) : null
+    const merged =
+      existing === null
+        ? { code, conflicts: [] }
+        : mergeProcedureFile(existing, code, new Set(), [], true)
+    if (merged.conflicts.length > 0) {
+      yield* new HandlerMergeError({
+        message: `cannot write a procedure or a schema under a name ${file} already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n${merged.conflicts.map((name) => `  ${name}`).join('\n')}`,
+      })
+    }
+    yield* emit(merged.code, file)
+  })
 }
