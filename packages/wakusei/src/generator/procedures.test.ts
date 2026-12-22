@@ -309,6 +309,65 @@ describe('a Path Item with a $ref', () => {
   })
 })
 
+describe('an alias of a component with a description of its own', () => {
+  // A component may be a reference to another one, with a description beside it.
+  const document = {
+    openapi: '3.1.0',
+    info: { title: 'Pets', version: '1' },
+    paths: {
+      '/pets': {
+        post: {
+          parameters: [{ $ref: '#/components/parameters/PageSize' }],
+          requestBody: { $ref: '#/components/requestBodies/CreatePet' },
+          responses: { '200': { $ref: '#/components/responses/Listed' } },
+        },
+      },
+    },
+    components: {
+      parameters: {
+        Limit: { name: 'limit', in: 'query', required: true, schema: { type: 'integer' } },
+        PageSize: { $ref: '#/components/parameters/Limit', description: 'Page size' },
+      },
+      requestBodies: {
+        NewPet: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name'],
+                properties: { name: { type: 'string' } },
+              },
+            },
+          },
+        },
+        CreatePet: { $ref: '#/components/requestBodies/NewPet', description: 'For creation' },
+      },
+      responses: {
+        Pets: {
+          description: 'Pets',
+          content: {
+            'application/json': { schema: { type: 'array', items: { type: 'string' } } },
+          },
+        },
+        Listed: { $ref: '#/components/responses/Pets', description: 'The pets listed' },
+      },
+    },
+  }
+
+  it('is the parameter, the request body and the response it names, in both modes', () => {
+    const ops = makeOperations(document as never)
+    const chain =
+      ".input(z.object({query:z.object({limit:z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),body:z.object({name:z.string()})})).output(z.array(z.string()))"
+    expect(makeServerProcedures(ops, context)).toBe(
+      `export const postPets=os.meta(openapi({method:"POST",path:"/pets",successDescription:"The pets listed",inputStructure:"detailed"}))${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, context)).toBe(
+      `export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets",successDescription:"The pets listed",inputStructure:"detailed"}))${chain}} as const`,
+    )
+  })
+})
+
 describe('makeOperations on paths that spell the same name', () => {
   const get = { get: { responses: {} } }
 
