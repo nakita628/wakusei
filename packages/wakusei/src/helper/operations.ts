@@ -10,7 +10,7 @@ import type {
   Responses,
   Schema,
 } from 'oas-truth'
-import { resolveParameter, resolveRequestBody, resolveResponse, schemaRefToName } from 'oas-truth'
+import { resolveParameter, resolveRequestBody, resolveResponse } from 'oas-truth'
 
 /** The methods of a Path Item an oRPC route can declare. */
 const HTTP_METHODS = ['get', 'head', 'post', 'put', 'delete', 'patch'] as const
@@ -69,20 +69,6 @@ export type OperationInfo = {
   readonly errorResponses: readonly ErrorResponse[]
 }
 
-function isInline<T extends object>(value: T | Reference): value is T {
-  return !('$ref' in value && typeof value.$ref === 'string')
-}
-
-/** Follows a local `$ref` into its Components map (`undefined` when it does not resolve). */
-function resolveRef<T extends object>(
-  value: T | Reference | undefined,
-  map: { readonly [k: string]: T } | undefined,
-): T | undefined {
-  if (value === undefined) return undefined
-  if (isInline(value)) return value
-  return value.$ref === undefined ? undefined : map?.[schemaRefToName(value.$ref)]
-}
-
 /** `get` + `/posts/{postId}` → `getPostsPostId`. */
 function makeName(method: HttpMethod, path: string) {
   const segments = path
@@ -124,19 +110,30 @@ function makeResponsesBetween(
     .flatMap(({ status, resolved }) => (resolved.ok ? [{ status, response: resolved.value }] : []))
 }
 
-/** Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}). */
+/**
+ * Whether a response header is one the output has: OpenAPI ignores a response header named
+ * `Content-Type`, in any case.
+ */
+function isOutputHeader(name: string) {
+  return name.toLowerCase() !== 'content-type'
+}
+
+/**
+ * Every 2xx response of `responses`, in the order of their statuses (see {@link SuccessResponse}).
+ * A header whose `$ref` cannot be followed is left out here: {@link makeUnresolvedHeaders} names
+ * it, and the run stops on it.
+ */
 function makeSuccessResponses(
   responses: Operation['responses'] | undefined,
   openapi: OpenAPI,
 ): readonly SuccessResponse[] {
-  const components = openapi.components
   return makeResponsesBetween(responses, openapi, 200, 300).map(({ status, response }) => {
-    const headers = Object.entries(response.headers ?? {}).flatMap(([name, raw]) => {
-      const header = resolveRef(raw, components?.headers)
-      return header === undefined || !isInline(header) || name.toLowerCase() === 'content-type'
-        ? []
-        : [{ name: name.toLowerCase(), header }]
-    })
+    const headers = Object.entries(response.headers ?? {})
+      .filter(([name]) => isOutputHeader(name))
+      .flatMap(([name, raw]) => {
+        const resolved = resolveHeader(openapi, raw)
+        return 'header' in resolved ? [{ name: name.toLowerCase(), header: resolved.header }] : []
+      })
     const hasContent = Object.keys(response.content ?? {}).length > 0
     return {
       status,
@@ -304,6 +301,11 @@ function isRecord(value: unknown): value is { readonly [k: string]: unknown } {
   return typeof value === 'object' && value !== null
 }
 
+/** Whether `value` can be a Header Object, or a reference to one: an object, not an array. */
+function isHeader(value: unknown): value is Header | Reference {
+  return isRecord(value) && !Array.isArray(value)
+}
+
 /** Whether `value` can be a Path Item: an object, not an array. */
 function isPathItem(value: unknown): value is PathItem {
   return isRecord(value) && !Array.isArray(value)
@@ -359,6 +361,33 @@ function resolvePathItem(
   return 'problem' in resolved ? resolved : { pathItem: { ...resolved.pathItem, ...own } }
 }
 
+/** A Header Object with its `$ref` followed, else why it cannot be. */
+type ResolvedHeader = { readonly header: Header } | { readonly problem: string }
+
+/**
+ * `raw` with its `$ref` followed, and the `$ref` of each header that leads to in turn: an
+ * entry of `components.headers` may be a reference to another one, with a description of its
+ * own, which the bundled document keeps as written. The description of the reference nearest
+ * `raw` is the header's, as OpenAPI 3.1 says. `chain` holds the `$ref`s followed to `raw`, and
+ * one met again goes round in a cycle.
+ */
+function resolveHeader(
+  openapi: OpenAPI,
+  raw: Header | Reference,
+  chain: readonly string[] = [],
+): ResolvedHeader {
+  const ref = '$ref' in raw ? raw.$ref : undefined
+  if (ref === undefined) return { header: raw }
+  const refs = [...chain, ref]
+  if (chain.includes(ref)) return { problem: `${refs.join(' → ')} goes round in a cycle` }
+  const target = getByPointer(openapi, ref)
+  if (!isHeader(target)) return { problem: `${refs.join(' → ')} points to no Header Object` }
+  const resolved = resolveHeader(openapi, target, refs)
+  return 'problem' in resolved || raw.description === undefined
+    ? resolved
+    : { header: { ...resolved.header, description: raw.description } }
+}
+
 /**
  * Every Path Item of `paths` and `webhooks` with the path it is served at, where the document
  * has it (`paths./orders`, `webhooks.orderShipped`) and its `$ref` followed (see
@@ -398,6 +427,30 @@ function makePathItems(openapi: OpenAPI) {
 export function makeUnresolvedPathItems(openapi: OpenAPI) {
   return makePathItemEntries(openapi).flatMap(({ source, resolved }) =>
     'problem' in resolved ? [`${source}: ${resolved.problem}`] : [],
+  )
+}
+
+/**
+ * Each header of a 2xx response whose `$ref` cannot be followed to a Header Object of the
+ * document, as `paths./pets.post.responses.201.headers.Location: #/components/headers/A →
+ * #/components/headers/A goes round in a cycle`. Left out of the output, a required header
+ * would no longer be checked, and its value would be dropped from what the handler returns.
+ */
+export function makeUnresolvedHeaders(openapi: OpenAPI) {
+  return makePathItems(openapi).flatMap(({ source, pathItem }) =>
+    HTTP_METHODS.flatMap((method) =>
+      makeResponsesBetween(pathItem[method]?.responses, openapi, 200, 300).flatMap(
+        ({ status, response }) =>
+          Object.entries(response.headers ?? {})
+            .filter(([name]) => isOutputHeader(name))
+            .flatMap(([name, raw]) => {
+              const resolved = resolveHeader(openapi, raw)
+              return 'problem' in resolved
+                ? [`${source}.${method}.responses.${status}.headers.${name}: ${resolved.problem}`]
+                : []
+            }),
+      ),
+    ),
   )
 }
 

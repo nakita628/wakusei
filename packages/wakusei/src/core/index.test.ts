@@ -3108,6 +3108,36 @@ export const postPets = os
     expect(read('src/handlers/pets.ts')).toBe(IMPLEMENTED)
     expect(read('src/handlers/index.ts')).toBe(barrel)
   })
+
+  it('fails with OpenAPIError before it writes a file when the $ref of a response header goes round in a cycle', async () => {
+    fs.writeFileSync('pets.yaml', PETS)
+    await generate({ input: 'pets.yaml' })
+    fs.writeFileSync('src/handlers/pets.ts', IMPLEMENTED)
+    fs.writeFileSync(
+      'pets.yaml',
+      `${PETS.replace(
+        "    post: { responses: { '204': { description: OK } } }\n",
+        "    post:\n      responses:\n        '204':\n          description: OK\n          headers:\n            Location: { $ref: '#/components/headers/Link' }\n",
+      )}  headers:
+    Link: { $ref: '#/components/headers/Target', description: Created resource }
+    Target: { $ref: '#/components/headers/Link' }
+`,
+    )
+    const parsed = await Effect.runPromise(
+      parseConfig({ input: 'pets.yaml', mode: 'server', output: '.' }),
+    )
+    const error = await Effect.runPromise(
+      Effect.flip(Effect.provide(orpc(parsed), NodeFileSystem.layer)),
+    )
+    expect(error).toStrictEqual(
+      new OpenAPIError({
+        message:
+          'cannot follow the $ref of a response header to a Header Object of the document:\n  paths./pets.post.responses.204.headers.Location: #/components/headers/Link → #/components/headers/Target → #/components/headers/Link goes round in a cycle',
+      }),
+    )
+    expect(listFiles('src')).toStrictEqual(['handlers/index.ts', 'handlers/pets.ts'])
+    expect(read('src/handlers/pets.ts')).toBe(IMPLEMENTED)
+  })
 })
 
 describe('errors', () => {

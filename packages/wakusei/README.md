@@ -257,7 +257,7 @@ export const putPlanetsId = os
   .handler(async ({ input }) => {})
 ```
 
-The handler returns one of them (`{ status: 201, headers: { location }, body }`), and the client receives the status, the headers and the body. A header is named in lower case and read from its text, as a header parameter is; `Content-Type` is no header there, as OpenAPI ignores it. A response without content has no `body`. Each status carries the description of its response, which a document generated back from the router with oRPC's `OpenAPIGenerator` keeps.
+The handler returns one of them (`{ status: 201, headers: { location }, body }`), and the client receives the status, the headers and the body. A header is named in lower case and read from its text, as a header parameter is; `Content-Type` is no header there, as OpenAPI ignores it. A header with a `$ref` is the Header Object it points to, through each `$ref` that one has in turn (an alias of `components.headers` with a description of its own); one whose `$ref` goes round in a cycle or points to no Header Object stops the run before it writes a file. A response without content has no `body`. Each status carries the description of its response, which a document generated back from the router with oRPC's `OpenAPIGenerator` keeps.
 
 4xx and 5xx responses are not part of the output: they are the errors of the procedure ([Procedure Errors](#procedure-errors)).
 
