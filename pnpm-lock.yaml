@@ -375,7 +375,7 @@ importers:
         specifier: 'catalog:'
         version: 1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))
       arktype:
-        specifier: ^3.0.6
+        specifier: ^3.0.10
         version: 3.0.10
       typescript:
         specifier: 7.0.2
