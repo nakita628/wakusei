@@ -277,10 +277,10 @@ importers:
         version: 2.0.0-beta.55
       '@orpc/tanstack-query':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(@tanstack/query-core@5.108.8)
+        version: 2.0.0-beta.55(@tanstack/query-core@5.108.9)
       '@tanstack/query-core':
         specifier: ^5.108.7
-        version: 5.108.8
+        version: 5.108.9
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -364,10 +364,10 @@ importers:
         version: 2.0.0-beta.55
       '@orpc/tanstack-query':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(@tanstack/query-core@5.108.8)
+        version: 2.0.0-beta.55(@tanstack/query-core@5.108.9)
       '@tanstack/query-core':
-        specifier: ^5.108.7
-        version: 5.108.8
+        specifier: ^5.108.8
+        version: 5.108.9
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -2025,8 +2025,8 @@ packages:
     resolution: {integrity: sha512-ZXfg7MT3AT9ZOq/hgzbqNc01zVPG+PFkr+kbB2OHlMcNrtvK10ZPkNgy38MqTErjNeajh4VG1sSSv5zIyjOXxg==}
     engines: {node: '>=22.18.0'}
 
-  '@tanstack/query-core@5.108.8':
-    resolution: {integrity: sha512-oApytzRNEEVTo+dA+a0vWyhFyQ5ohCo/4en6mSbm6pAdfB1jt2UAlIndfQXdaIyiup9RC8c5kd7UoRzQqQWUkQ==}
+  '@tanstack/query-core@5.108.9':
+    resolution: {integrity: sha512-ymbA7PTXmWQPAxCnw6FyOzsQuUQih6RbA0SE3hUIVitjIbgR0uni2RBg/hmCs5TiPJlQTidtDfwK6DRUrb7zRw==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -4391,13 +4391,13 @@ snapshots:
       '@standard-server/shared': 0.16.0
       type-fest: 5.10.0
 
-  '@orpc/tanstack-query@2.0.0-beta.55(@tanstack/query-core@5.108.8)':
+  '@orpc/tanstack-query@2.0.0-beta.55(@tanstack/query-core@5.108.9)':
     dependencies:
       '@orpc/client': 2.0.0-beta.55
       '@orpc/contract': 2.0.0-beta.55
       '@orpc/openapi': 2.0.0-beta.55
       '@orpc/shared': 2.0.0-beta.55
-      '@tanstack/query-core': 5.108.8
+      '@tanstack/query-core': 5.108.9
     transitivePeerDependencies:
       - '@scalar/api-reference'
       - '@types/swagger-ui'
@@ -5000,7 +5000,7 @@ snapshots:
 
   '@streetsidesoftware/unindent@1.0.1': {}
 
-  '@tanstack/query-core@5.108.8': {}
+  '@tanstack/query-core@5.108.9': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:

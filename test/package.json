@@ -16,7 +16,7 @@
     "@orpc/openapi": "2.0.0-beta.55",
     "@orpc/server": "2.0.0-beta.55",
     "@orpc/tanstack-query": "2.0.0-beta.55",
-    "@tanstack/query-core": "^5.108.7",
+    "@tanstack/query-core": "^5.108.8",
     "@types/node": "^26.6.12",
     "@typespec/http": "catalog:",
     "arktype": "^3.0.6",
