@@ -9,6 +9,7 @@ import {
   NodeSchema,
   PostSchema,
   PostStatusSchema,
+  RevisionSchema,
   User2Schema,
   UserSchema,
 } from './schemas'
@@ -370,6 +371,34 @@ export const contract = {
           depth: v.exactOptional(CountSchema),
         }),
       }),
+    ),
+  postPostsPostIdRevisions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/revisions',
+        successDescription: 'Revised',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      v.object({
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        body: RevisionSchema,
+      }),
+    )
+    .output(
+      v.object({ postId: v.pipe(v.number(), v.integer()), title: v.string(), reason: v.string() }),
     ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))

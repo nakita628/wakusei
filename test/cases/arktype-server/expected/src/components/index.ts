@@ -122,3 +122,7 @@ export type CountSchema = typeof CountSchema.infer
 export const FlagSchema = type('boolean')
 
 export type FlagSchema = typeof FlagSchema.infer
+
+export const RevisionSchema = type(CreatePostSchema).and(type({ reason: 'string' }))
+
+export type RevisionSchema = typeof RevisionSchema.infer

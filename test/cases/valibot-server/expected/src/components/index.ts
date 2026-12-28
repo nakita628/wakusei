@@ -86,3 +86,7 @@ export type CountSchema = v.InferOutput<typeof CountSchema>
 export const FlagSchema = v.boolean()
 
 export type FlagSchema = v.InferOutput<typeof FlagSchema>
+
+export const RevisionSchema = v.intersect([CreatePostSchema, v.object({ reason: v.string() })])
+
+export type RevisionSchema = v.InferOutput<typeof RevisionSchema>

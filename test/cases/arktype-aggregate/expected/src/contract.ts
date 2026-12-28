@@ -9,6 +9,7 @@ import {
   NodeSchema,
   PostSchema,
   PostStatusSchema,
+  RevisionSchema,
   User2Schema,
   UserSchema,
 } from './api'
@@ -319,6 +320,31 @@ export const contract = {
         body: type({ postId: CountSchema, count: CountSchema, 'depth?': CountSchema }),
       }),
     ),
+  postPostsPostIdRevisions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/revisions',
+        successDescription: 'Revised',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      type({
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        body: RevisionSchema,
+      }),
+    )
+    .output(type({ postId: 'number.integer', title: 'string', reason: 'string' })),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(type({ id: type('string') }))

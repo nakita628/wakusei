@@ -791,6 +791,32 @@ describe('a $ref with keywords beside it', () => {
     expect(makeContract(ops, ctx)).toBe(`export const contract={postPetsId:oc.${chain}} as const`)
   })
 
+  it('keeps the request in its parts for a component with properties beside a $ref of its own, in both modes', () => {
+    // `name` is a property of `Base` alone: a field per property of `Extended` would leave it out.
+    const { operations: ops, context: ctx } = makeColliding(
+      {
+        Base: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+        Extended: {
+          $ref: '#/components/schemas/Base',
+          type: 'object',
+          required: ['title'],
+          properties: { title: { type: 'string' } },
+        },
+      },
+      {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: json({ $ref: '#/components/schemas/Extended' }) },
+        responses: { '204': { description: 'No Content' } },
+      },
+    )
+    const chain =
+      'meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),body:ExtendedSchema}))'
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      `export const postPetsId=os.${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, ctx)).toBe(`export const contract={postPetsId:oc.${chain}} as const`)
+  })
+
   it('names a component whose name collides by its identifier', () => {
     const { operations: ops, context: ctx } = makeColliding(
       { pet: { type: 'object' }, Pet: PET },
@@ -912,6 +938,33 @@ describe('a $ref whose value arrives as text', () => {
     expect(makeQuery({ $ref: '#/components/schemas/status' })).toBe('Status2Schema')
     expect(makeQuery({ type: 'array', items: status })).toBe(
       'z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(StatusSchema))',
+    )
+  })
+
+  it('reads the values of a form whose component extends another, those of both in its body part', () => {
+    const extended = {
+      ...components,
+      Extended: {
+        $ref: '#/components/schemas/Ranked',
+        type: 'object',
+        required: ['title'],
+        properties: { title: { type: 'string' } },
+      },
+    }
+    const { operations: ops, context: ctx } = makeColliding(extended, {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      requestBody: {
+        required: true,
+        content: {
+          'application/x-www-form-urlencoded': {
+            schema: { $ref: '#/components/schemas/Extended' },
+          },
+        },
+      },
+      responses: { '204': { description: 'No Content' } },
+    })
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),body:z.object({rank:${READ_COUNT},title:z.string()})}))} as const`,
     )
   })
 
