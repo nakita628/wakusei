@@ -1269,6 +1269,47 @@ export type TagSchema = z.infer<typeof TagSchema>
 `)
   })
 
+  it('declares the schema of a file two places use, which bundling keeps in one of them', async () => {
+    fs.writeFileSync(
+      'openapi.yaml',
+      `openapi: 3.1.0
+info: { title: Pets, version: '1' }
+paths:
+  /pets:
+    post:
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: './Pet.yaml' } } }
+      responses:
+        '200':
+          description: The pet
+          content: { application/json: { schema: { $ref: './Pet.yaml' } } }
+`,
+    )
+    fs.writeFileSync(
+      'Pet.yaml',
+      'type: object\nrequired: [name]\nproperties: { name: { type: string } }\n',
+    )
+    await generate({ mode: 'contract', output: 'output.ts' })
+    expect(read('output.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const PathsPetsPostRequestBodyContentApplicationJsonSchema = z.object({ name: z.string() })
+
+export type PathsPetsPostRequestBodyContentApplicationJsonSchema = z.infer<
+  typeof PathsPetsPostRequestBodyContentApplicationJsonSchema
+>
+
+export const contract = {
+  postPets: oc
+    .meta(openapi({ method: 'POST', path: '/pets', successDescription: 'The pet' }))
+    .input(PathsPetsPostRequestBodyContentApplicationJsonSchema)
+    .output(PathsPetsPostRequestBodyContentApplicationJsonSchema),
+} as const
+`)
+  })
+
   it('writes handler stubs implementing the contract from the os of src/index.ts, which it writes', async () => {
     await generate({ mode: 'contract', template: {} })
     expect(read('src/index.ts')).toBe(`import { implement } from '@orpc/server'

@@ -312,28 +312,35 @@ function isPathItem(value: unknown): value is PathItem {
 }
 
 /**
- * What the local `$ref` `ref` points to in `document`, read as swagger-parser reads it: the
- * fragment's percent-encoding decoded once (kept as it is when malformed), then `~1` of each
- * token as `/` and `~0` as `~`. `undefined` for a token the document does not have, and for a
- * `$ref` into another document, which the bundled document no longer has.
+ * The tokens of the local `$ref` `ref`, read as swagger-parser reads it: the fragment's
+ * percent-encoding decoded once (kept as it is when malformed), then `~1` of each token as `/`
+ * and `~0` as `~`. `[]` for the whole document, and `undefined` for a `$ref` into another
+ * document, which the bundled document no longer has, or a fragment that is no JSON Pointer.
  */
-export function getByPointer(document: unknown, ref: string) {
+export function parsePointer(ref: string): readonly string[] | undefined {
   if (!ref.startsWith('#')) return undefined
   const fragment = ref.slice(1)
   const pointer = Result.getOrElse(
     Result.try(() => decodeURIComponent(fragment)),
     () => fragment,
   )
-  if (pointer === '') return document
+  if (pointer === '') return []
   if (!pointer.startsWith('/')) return undefined
   return pointer
     .slice(1)
     .split('/')
     .map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'))
-    .reduce<unknown>(
-      (value, token) => (isRecord(value) && Object.hasOwn(value, token) ? value[token] : undefined),
-      document,
-    )
+}
+
+/**
+ * What the local `$ref` `ref` points to in `document` (see {@link parsePointer}). `undefined`
+ * for a token the document does not have, and for a `$ref` into another document.
+ */
+export function getByPointer(document: unknown, ref: string) {
+  return parsePointer(ref)?.reduce<unknown>(
+    (value, token) => (isRecord(value) && Object.hasOwn(value, token) ? value[token] : undefined),
+    document,
+  )
 }
 
 /** A Path Item with its `$ref` followed, else why it cannot be. */
