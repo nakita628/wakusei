@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 import {
+  CountSchema,
   CreatePostSchema,
   ErrorSchema,
   LikesSchema,
@@ -296,6 +297,78 @@ export const contract = {
         postId: v.pipe(v.number(), v.integer()),
         payload: v.any(),
         note: v.exactOptional(v.nullable(v.string())),
+      }),
+    ),
+  getPostsPostIdComments: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}/comments',
+        inputStructure: 'detailed',
+        outputStructure: 'detailed',
+      }),
+    )
+    .input(
+      v.object({
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        query: v.object({
+          count: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        headers: v.optional(
+          v.object({
+            'x-depth': v.optional(
+              v.pipe(
+                v.string(),
+                v.regex(/^-?(?:0|[1-9]\d*)$/),
+                v.metadata({ type: 'integer', minimum: 1, maximum: 5 }),
+                v.transform((input) => globalThis.Number(input)),
+                v.number(),
+                v.safeInteger(),
+                v.minValue(1),
+                v.maxValue(5),
+              ),
+            ),
+          }),
+        ),
+      }),
+    )
+    .output(
+      v.object({
+        status: v.pipe(v.literal(200), v.description('As many comments as asked for')),
+        headers: v.object({
+          'x-rate-limit': v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        body: v.object({
+          postId: CountSchema,
+          count: CountSchema,
+          depth: v.exactOptional(CountSchema),
+        }),
       }),
     ),
   getUsersId: oc

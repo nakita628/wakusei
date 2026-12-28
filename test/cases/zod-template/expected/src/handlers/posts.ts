@@ -62,3 +62,16 @@ export const postPostsPostIdEvents = os.postPostsPostIdEvents.handler(async ({ i
     ...(input.body.note === undefined ? {} : { note: input.body.note }),
   }
 })
+
+export const getPostsPostIdComments = os.getPostsPostIdComments.handler(async ({ input }) => {
+  const depth = input.headers?.['x-depth']
+  return {
+    status: 200,
+    headers: { 'x-rate-limit': '60' },
+    body: {
+      postId: input.params.postId,
+      count: input.query.count,
+      ...(depth === undefined ? {} : { depth }),
+    },
+  }
+})

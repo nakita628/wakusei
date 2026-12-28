@@ -20,24 +20,27 @@ function makeInit(method: string, body: unknown, headers: HeadersInit | undefine
   return { ...init, body: JSON.stringify(body) }
 }
 
+/** The response headers the document requires, by the name a response has them under. */
+const REQUIRED_HEADERS = new Set(['location', 'x-rate-limit'])
+
 /**
- * A request against one case's router, answered with its status, its parsed body and its
- * `Location` header when it has one. An error the procedure declares (`defined`) comes whole;
- * any other by its code alone.
+ * A request against one case's router, answered with its status, its parsed body and the
+ * headers the document requires of it, when it has them. An error the procedure declares
+ * (`defined`) comes whole; any other by its code alone.
  */
 async function makeRequest(name: string) {
   const router: AnyRouter = await import(
     pathToFileURL(path.join(generated, name, 'src', 'handlers', 'index.ts')).href
   )
   const handler = new OpenAPIHandler(router)
-  return async (method: string, url: string, body?: unknown, headers?: HeadersInit) => {
+  return async (method: string, url: string, body?: unknown, init?: HeadersInit) => {
     const { matched, response } = await handler.handle(
-      new Request(`http://localhost${url}`, makeInit(method, body, headers)),
+      new Request(`http://localhost${url}`, makeInit(method, body, init)),
     )
     if (!matched) return { status: 'unmatched' }
     const text = await response.text()
     const parsed: unknown = text === '' ? undefined : JSON.parse(text)
-    const location = response.headers.get('location')
+    const headers = [...response.headers].filter(([key]) => REQUIRED_HEADERS.has(key))
     return {
       status: response.status,
       body:
@@ -48,7 +51,7 @@ async function makeRequest(name: string) {
         !('defined' in parsed && parsed.defined === true)
           ? { code: parsed.code }
           : parsed,
-      ...(location === null ? {} : { location }),
+      ...Object.fromEntries(headers),
     }
   }
 }
@@ -208,6 +211,28 @@ describe.each([
     })
   })
 
+  it('reads a value that names a component from its text, wherever it arrives', async () => {
+    const request = await makeRequest(name)
+    expect(
+      await request('GET', '/posts/5/comments?count=3', undefined, { 'x-depth': '2' }),
+    ).toStrictEqual({
+      status: 200,
+      body: { postId: 5, count: 3, depth: 2 },
+      'x-rate-limit': '60',
+    })
+    // Left out, out of its bounds or no integer: in the query, the path and the header.
+    const rejected = await Promise.all([
+      request('GET', '/posts/5/comments'),
+      request('GET', '/posts/5/comments?count=0'),
+      request('GET', '/posts/5/comments?count=abc'),
+      request('GET', '/posts/0/comments?count=3'),
+      request('GET', '/posts/5/comments?count=3', undefined, { 'x-depth': '6' }),
+    ])
+    expect(rejected).toStrictEqual(
+      Array.from({ length: 5 }, () => ({ status: 400, body: { code: 'BAD_REQUEST' } })),
+    )
+  })
+
   it('takes a header parameter, a multipart form and a URL-encoded form', async () => {
     const request = await makeRequest(name)
     expect(await request('GET', '/me', undefined, { 'x-user-id': 'u1' })).toStrictEqual({
@@ -314,6 +339,18 @@ describe('zod-template client', () => {
     expect(await client.getMe({ headers: { 'x-user-id': 'u1' } })).toStrictEqual({
       user: { id: 'u1' },
     })
+    // Parameters that name a component, sent as a number or as its text: the same request.
+    const inputs = [
+      { params: { postId: 5 }, query: { count: 3 } },
+      { params: { postId: '5' }, query: { count: '3' } },
+    ]
+    const comments = await Promise.all(inputs.map((input) => client.getPostsPostIdComments(input)))
+    expect(
+      comments.map(({ status, headers, body }) => [status, headers['x-rate-limit'], body]),
+    ).toStrictEqual([
+      [200, '60', { postId: 5, count: 3 }],
+      [200, '60', { postId: 5, count: 3 }],
+    ])
     const rejected = await client.getPosts({ limit: 0 }).catch((error: unknown) => error)
     // The error as oRPC serializes it: what the client was sent.
     expect(rejected.toJSON()).toStrictEqual({

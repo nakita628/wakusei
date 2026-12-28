@@ -2,6 +2,7 @@ import { os } from '@orpc/server'
 import { openapi } from '@orpc/openapi'
 import * as z from 'zod'
 import {
+  CountSchema,
   CreatePostSchema,
   ErrorSchema,
   LikesSchema,
@@ -281,5 +282,81 @@ export const postPostsPostIdEvents = os
       postId: input.params.postId,
       payload: input.body.payload,
       ...(input.body.note === undefined ? {} : { note: input.body.note }),
+    }
+  })
+
+export const getPostsPostIdComments = os
+  .meta(
+    openapi({
+      method: 'GET',
+      path: '/posts/{postId}/comments',
+      inputStructure: 'detailed',
+      outputStructure: 'detailed',
+    }),
+  )
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      query: z.object({
+        count: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      headers: z
+        .object({
+          'x-depth': z
+            .preprocess(
+              (val) =>
+                typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                  ? globalThis.Number(val)
+                  : val,
+              z.number().int().min(1).max(5),
+            )
+            .exactOptional(),
+        })
+        .exactOptional(),
+    }),
+  )
+  .output(
+    z.object({
+      status: z.literal(200).meta({ description: 'As many comments as asked for' }),
+      headers: z.object({
+        'x-rate-limit': z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      body: z.object({
+        postId: CountSchema,
+        count: CountSchema,
+        depth: CountSchema.exactOptional(),
+      }),
+    }),
+  )
+  .handler(async ({ input }) => {
+    const depth = input.headers?.['x-depth']
+    return {
+      status: 200,
+      headers: { 'x-rate-limit': '60' },
+      body: {
+        postId: input.params.postId,
+        count: input.query.count,
+        ...(depth === undefined ? {} : { depth }),
+      },
     }
   })

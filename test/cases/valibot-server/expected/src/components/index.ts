@@ -78,3 +78,11 @@ export type ErrorSchema = v.InferOutput<typeof ErrorSchema>
 export const LikesSchema = v.object({ count: v.pipe(v.number(), v.integer(), v.minValue(0)) })
 
 export type LikesSchema = v.InferOutput<typeof LikesSchema>
+
+export const CountSchema = v.pipe(v.number(), v.integer(), v.minValue(1))
+
+export type CountSchema = v.InferOutput<typeof CountSchema>
+
+export const FlagSchema = v.boolean()
+
+export type FlagSchema = v.InferOutput<typeof FlagSchema>

@@ -114,3 +114,11 @@ export type ErrorSchema = typeof ErrorSchema.infer
 export const LikesSchema = type({ count: 'number.integer >= 0' })
 
 export type LikesSchema = typeof LikesSchema.infer
+
+export const CountSchema = type('number.integer >= 1')
+
+export type CountSchema = typeof CountSchema.infer
+
+export const FlagSchema = type('boolean')
+
+export type FlagSchema = typeof FlagSchema.infer

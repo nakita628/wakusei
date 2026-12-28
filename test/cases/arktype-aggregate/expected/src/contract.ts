@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import { type } from 'arktype'
 import {
+  CountSchema,
   CreatePostSchema,
   ErrorSchema,
   LikesSchema,
@@ -259,6 +260,65 @@ export const contract = {
       }),
     )
     .output(type({ postId: 'number.integer', payload: 'unknown', 'note?': 'string | null' })),
+  getPostsPostIdComments: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}/comments',
+        inputStructure: 'detailed',
+        outputStructure: 'detailed',
+      }),
+    )
+    .input(
+      type({
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        query: type({
+          count: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        'headers?': type({
+          'x-depth?': type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1 & number.integer <= 5'),
+        }),
+      }),
+    )
+    .output(
+      type({
+        status: type('200').describe('As many comments as asked for'),
+        headers: type({
+          'x-rate-limit': type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        body: type({ postId: CountSchema, count: CountSchema, 'depth?': CountSchema }),
+      }),
+    ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(type({ id: type('string') }))
