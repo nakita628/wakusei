@@ -4,11 +4,27 @@ import { isRecord, toIdentifierPascalCase } from 'oas-truth'
 import { getByPointer, parsePointer } from './operations.js'
 import { NAMED_SCHEMA_KEYWORDS, SCHEMA_KEYWORDS } from './references.js'
 
-/** The keywords of a schema whose value has a schema under each name, `$defs` among them. */
-const SCHEMA_MAPS = new Set([...NAMED_SCHEMA_KEYWORDS, '$defs', 'definitions'])
+/** The keywords whose value is a schema, or a list of them, older drafts' among them. */
+const SUBSCHEMA_KEYWORDS = new Set([...SCHEMA_KEYWORDS, 'contentSchema', 'additionalItems'])
 
-/** The keys of the document whose value is data, which no schema is read from. */
-const DATA_KEYS = new Set(['example', 'examples'])
+/**
+ * The keywords of a schema whose value has a schema under each name, `$defs` and `dependencies`
+ * among them (a list of names in `dependencies` has no `$ref` to read).
+ */
+const SCHEMA_MAPS = new Set([...NAMED_SCHEMA_KEYWORDS, '$defs', 'definitions', 'dependencies'])
+
+/** The methods of a Path Item, whose values are Operations. */
+const METHODS = new Set([
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+  'query',
+])
 
 /** Whether `tokens` start with `prefix`. */
 function isUnder(tokens: readonly string[], prefix: readonly string[]) {
@@ -32,7 +48,7 @@ function mapSchemaReferences(schema: unknown, rewrite: (ref: string) => string):
   const each = (value: unknown) => mapSchemaReferences(value, rewrite)
   const entries = Object.entries(schema).map(([key, value]): readonly [string, unknown] => {
     if (key === '$ref' && typeof value === 'string') return [key, rewrite(value)]
-    if (SCHEMA_KEYWORDS.has(key)) return [key, each(value)]
+    if (SUBSCHEMA_KEYWORDS.has(key)) return [key, each(value)]
     if (SCHEMA_MAPS.has(key) && isRecord(value)) {
       return [key, Object.fromEntries(Object.entries(value).map(([name, v]) => [name, each(v)]))]
     }
@@ -50,30 +66,133 @@ function mapSchemaReferences(schema: unknown, rewrite: (ref: string) => string):
   return Object.fromEntries(entries)
 }
 
-/**
- * `value`, a part of the document, with `rewrite` over each `$ref` of a schema in it: of the
- * `schema` of a parameter, a header or a media type, and of each entry of `components.schemas`.
- * `tokens` say where `value` is.
- */
-function mapDocumentReferences(
-  value: unknown,
-  rewrite: (ref: string) => string,
-  tokens: readonly string[] = [],
-): unknown {
-  const key = tokens.at(-1)
-  if (key === 'schema' || (tokens.length === 3 && isUnder(tokens, ['components', 'schemas']))) {
-    return mapSchemaReferences(value, rewrite)
-  }
-  if (Array.isArray(value)) {
-    return value.map((item, i) => mapDocumentReferences(item, rewrite, [...tokens, String(i)]))
-  }
+/** `value`, when an object, with `read` over the value of each key. */
+function mapRecord(value: unknown, read: (child: unknown, key: string) => unknown): unknown {
   if (!isRecord(value)) return value
-  const entries = Object.entries(value).map(([name, child]): readonly [string, unknown] =>
-    DATA_KEYS.has(name) || name.startsWith('x-')
-      ? [name, child]
-      : [name, mapDocumentReferences(child, rewrite, [...tokens, name])],
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]): readonly [string, unknown] => [
+      key,
+      read(child, key),
+    ]),
   )
-  return Object.fromEntries(entries)
+}
+
+/**
+ * `value`, a map of named objects, with `read` over each: a key that starts with `x-` is an
+ * extension where `skipsExtensions` says the map can have one (`paths`, `responses`).
+ */
+function mapNamed(value: unknown, read: (child: unknown) => unknown, skipsExtensions = false) {
+  return mapRecord(value, (child, key) =>
+    skipsExtensions && key.startsWith('x-') ? child : read(child),
+  )
+}
+
+/** `value`, a list of parameters, with `read` over each schema in them. */
+function mapParameters(value: unknown, read: (schema: unknown) => unknown) {
+  return Array.isArray(value)
+    ? value.map((parameter: unknown) => mapParameterSchemas(parameter, read))
+    : value
+}
+
+/** `value`, a Media Type Object, with `read` over each schema in it, of its encodings' headers too. */
+function mapMediaTypeSchemas(value: unknown, read: (schema: unknown) => unknown): unknown {
+  return mapRecord(value, (child, key) => {
+    if (key === 'schema' || key === 'itemSchema') return read(child)
+    if (key !== 'encoding') return child
+    return mapNamed(child, (encoding) =>
+      mapRecord(encoding, (field, name) =>
+        name === 'headers' ? mapNamed(field, (header) => mapParameterSchemas(header, read)) : field,
+      ),
+    )
+  })
+}
+
+/** `value`, the `content` of an object, with `read` over each schema of its media types. */
+function mapContentSchemas(value: unknown, read: (schema: unknown) => unknown) {
+  return mapNamed(value, (mediaType) => mapMediaTypeSchemas(mediaType, read))
+}
+
+/** `value`, a Parameter or Header Object, with `read` over its schema and its `content`'s. */
+function mapParameterSchemas(value: unknown, read: (schema: unknown) => unknown): unknown {
+  return mapRecord(value, (child, key) => {
+    if (key === 'schema') return read(child)
+    return key === 'content' ? mapContentSchemas(child, read) : child
+  })
+}
+
+/** `value`, a Request Body or Response Object, with `read` over each schema in it. */
+function mapBodySchemas(value: unknown, read: (schema: unknown) => unknown): unknown {
+  return mapRecord(value, (child, key) => {
+    if (key === 'content') return mapContentSchemas(child, read)
+    return key === 'headers'
+      ? mapNamed(child, (header) => mapParameterSchemas(header, read))
+      : child
+  })
+}
+
+/** `value`, a map of Callback Objects, with `read` over each schema in their Path Items. */
+function mapCallbacks(value: unknown, read: (schema: unknown) => unknown) {
+  return mapNamed(value, (callback) =>
+    mapNamed(callback, (pathItem) => mapPathItemSchemas(pathItem, read), true),
+  )
+}
+
+/** `value`, an Operation, with `read` over each schema in it. */
+function mapOperationSchemas(value: unknown, read: (schema: unknown) => unknown): unknown {
+  return mapRecord(value, (child, key) => {
+    if (key === 'parameters') return mapParameters(child, read)
+    if (key === 'requestBody') return mapBodySchemas(child, read)
+    if (key === 'responses') {
+      return mapNamed(child, (response) => mapBodySchemas(response, read), true)
+    }
+    return key === 'callbacks' ? mapCallbacks(child, read) : child
+  })
+}
+
+/** `value`, a Path Item, with `read` over each schema in it. */
+function mapPathItemSchemas(value: unknown, read: (schema: unknown) => unknown): unknown {
+  return mapRecord(value, (child, key) => {
+    if (key === 'parameters') return mapParameters(child, read)
+    if (METHODS.has(key)) return mapOperationSchemas(child, read)
+    return key === 'additionalOperations'
+      ? mapNamed(child, (operation) => mapOperationSchemas(operation, read))
+      : child
+  })
+}
+
+/** The reader of each kind of `components`, by its key. */
+const COMPONENT_READERS: {
+  readonly [k: string]: (value: unknown, read: (schema: unknown) => unknown) => unknown
+} = {
+  schemas: (value, read) => read(value),
+  parameters: mapParameterSchemas,
+  headers: mapParameterSchemas,
+  requestBodies: mapBodySchemas,
+  responses: mapBodySchemas,
+  mediaTypes: mapMediaTypeSchemas,
+  pathItems: mapPathItemSchemas,
+  callbacks: (value, read) =>
+    mapNamed(value, (pathItem) => mapPathItemSchemas(pathItem, read), true),
+}
+
+/**
+ * `document` with `rewrite` over each `$ref` of a schema in it: of the schemas of parameters,
+ * headers and media types, where the document has them by its structure, and of each entry of
+ * `components.schemas`. Examples and extensions are left as they are.
+ */
+function mapDocumentReferences(document: unknown, rewrite: (ref: string) => string) {
+  const read = (schema: unknown) => mapSchemaReferences(schema, rewrite)
+  return mapRecord(document, (child, key) => {
+    if (key === 'paths') return mapNamed(child, (item) => mapPathItemSchemas(item, read), true)
+    if (key === 'webhooks') return mapNamed(child, (item) => mapPathItemSchemas(item, read))
+    if (key !== 'components') return child
+    return mapRecord(child, (components, kind) => {
+      const reader = Object.hasOwn(COMPONENT_READERS, kind) ? COMPONENT_READERS[kind] : undefined
+      return reader === undefined
+        ? components
+        : mapNamed(components, (entry) => reader(entry, read))
+    })
+  })
 }
 
 /** `value` with `replacement` at `tokens`, each object on the way copied. */
@@ -103,25 +222,29 @@ function claimKey(name: string, taken: ReadonlySet<string>, n = 2): string {
  */
 function makeForeignTargets(openapi: OpenAPI) {
   const refs = new Set<string>()
-  mapDocumentReferences(openapi, (ref) => {
+  const collect = (ref: string) => {
     refs.add(ref)
     return ref
-  })
-  const targets = [...refs].flatMap((ref) => {
+  }
+  mapDocumentReferences(openapi, collect)
+  const targets = new Map<string, readonly string[]>()
+  // A Set also goes through what is added to it on the way: the `$ref`s in a moved schema.
+  for (const ref of refs) {
     const tokens = parsePointer(ref)
-    return tokens === undefined ||
-      tokens.length === 0 ||
-      isUnder(tokens, ['components', 'schemas']) ||
-      !isRecord(getByPointer(openapi, ref))
-      ? []
-      : [tokens]
-  })
-  const unique = targets.filter(
-    (tokens, i) => targets.findIndex((other) => isUnder(other, tokens)) === i,
-  )
-  return unique.filter(
-    (tokens) => !unique.some((other) => other !== tokens && isUnder(tokens, other)),
-  )
+    const target = getByPointer(openapi, ref)
+    if (
+      tokens !== undefined &&
+      tokens.length > 0 &&
+      !isUnder(tokens, ['components', 'schemas']) &&
+      isRecord(target) &&
+      !targets.has(toPointer(tokens))
+    ) {
+      targets.set(toPointer(tokens), tokens)
+      mapSchemaReferences(target, collect)
+    }
+  }
+  const all = [...targets.values()]
+  return all.filter((tokens) => !all.some((other) => other !== tokens && isUnder(tokens, other)))
 }
 
 /**

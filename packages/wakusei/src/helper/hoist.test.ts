@@ -154,4 +154,103 @@ describe('hoistSchemas', () => {
     })
     expect(hoistSchemas(openapi)).toBe(openapi)
   })
+
+  it('moves the whole schema when a $ref into a part of it comes first', () => {
+    const at = '#/paths/~1a/get/parameters/0/schema'
+    const entry = '#/components/schemas/PathsAGetParameters0'
+    expect(
+      hoistSchemas(
+        document({
+          paths: {
+            '/a': {
+              get: {
+                parameters: [{ name: 'n', in: 'query', schema: PET }],
+                responses: { '204': { description: 'ok' } },
+              },
+            },
+          },
+          components: {
+            schemas: { Name: { $ref: `${at}/properties/name` }, Pet: { $ref: at } },
+          },
+        }),
+      ),
+    ).toStrictEqual(
+      document({
+        paths: {
+          '/a': {
+            get: {
+              parameters: [{ name: 'n', in: 'query', schema: { $ref: entry } }],
+              responses: { '204': { description: 'ok' } },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Name: { $ref: `${entry}/properties/name` },
+            Pet: { $ref: entry },
+            PathsAGetParameters0: PET,
+          },
+        },
+      }),
+    )
+  })
+
+  it('moves a schema a moved one refers to, and reads contentSchema', () => {
+    expect(
+      hoistSchemas(
+        document({
+          definitions: {
+            Pet: { type: 'object', properties: { tag: { $ref: '#/definitions/Tag' } } },
+            Tag: { type: 'string', contentSchema: { $ref: '#/definitions/Pet' } },
+          },
+          components: { schemas: { Pet: { $ref: '#/definitions/Pet' } } },
+        }),
+      ),
+    ).toStrictEqual(
+      document({
+        definitions: {
+          Pet: { $ref: '#/components/schemas/DefinitionsPet' },
+          Tag: { $ref: '#/components/schemas/DefinitionsTag' },
+        },
+        components: {
+          schemas: {
+            Pet: { $ref: '#/components/schemas/DefinitionsPet' },
+            DefinitionsPet: {
+              type: 'object',
+              properties: { tag: { $ref: '#/components/schemas/DefinitionsTag' } },
+            },
+            DefinitionsTag: {
+              type: 'string',
+              contentSchema: { $ref: '#/components/schemas/DefinitionsPet' },
+            },
+          },
+        },
+      }),
+    )
+  })
+
+  it('reads components by the structure of the document, whatever their names', () => {
+    const at = '#/components/headers/schema/schema'
+    expect(
+      hoistSchemas(
+        document({
+          components: {
+            headers: { schema: { schema: PET } },
+            schemas: { example: { $ref: at }, 'x-pet': { $ref: at } },
+          },
+        }),
+      ),
+    ).toStrictEqual(
+      document({
+        components: {
+          headers: { schema: { schema: { $ref: '#/components/schemas/ComponentsHeadersSchema' } } },
+          schemas: {
+            example: { $ref: '#/components/schemas/ComponentsHeadersSchema' },
+            'x-pet': { $ref: '#/components/schemas/ComponentsHeadersSchema' },
+            ComponentsHeadersSchema: PET,
+          },
+        },
+      }),
+    )
+  })
 })
