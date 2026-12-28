@@ -236,6 +236,8 @@ Without a JSON body, a `multipart/form-data` or `application/x-www-form-urlencod
 
 A `$ref` is its component (`PetSchema`) when nothing beside it checks a value (`description`, `default` and `examples` don't). A keyword beside it that does, such as `required: [name]` in OpenAPI 3.1, is checked too.
 
+A schema that a `$ref` points to outside `components.schemas` becomes a component of its own, named after where the document has it, with a number after a name already taken: bundling keeps a schema file that two places use in one of them, `$ref: './Pet.yaml'` in the body and the response of `POST /pets` both use `PathsPetsPostRequestBodyContentApplicationJsonSchema`. The same goes for a `$ref` written to the schema of another operation or of `components.parameters` (`#/components/parameters/Count/schema` is `ComponentsParametersCountSchema`). Name the file under `components.schemas` (`Pet: { $ref: './Pet.yaml' }`) to have it declared as `PetSchema`.
+
 A component is declared for JSON values, but a parameter, a response header and the values of a form arrive as text. There, a `$ref` is read as the schema it points to, with the keywords beside it, as if the document had that schema in its place: with `Count` an `integer` of `minimum: 1`, `count: { $ref: '#/components/schemas/Count' }` takes `?count=3` as the number 3. A component whose declaration reads its text as well, such as a string or an `enum` of strings, stays the component (`StatusSchema`). So do the members a `discriminator` names, and a `$ref` that leads back to the component it is in: their numbers and booleans are not read from text.
 
 ### Procedure Output

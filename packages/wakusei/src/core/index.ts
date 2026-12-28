@@ -5,6 +5,7 @@ import type { OpenAPI } from 'oas-truth'
 
 import { WriteOptions } from '../context/index.js'
 import { makeSkippedErrorResponses } from '../helper/errors.js'
+import { hoistSchemas } from '../helper/hoist.js'
 import {
   makeOperations,
   makeSharedRoutes,
@@ -44,7 +45,7 @@ export class RouteConflictError extends Data.TaggedError('RouteConflictError')<{
  */
 export function orpc(config: WakuseiConfig) {
   return Effect.gen(function* () {
-    const openapi = yield* parseOpenAPI(config.input)
+    const openapi = hoistSchemas(yield* parseOpenAPI(config.input))
     yield* writeOutputs(openapi, config)
     return {
       warnings: [

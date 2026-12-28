@@ -39,7 +39,7 @@ export function isBareReference(schema: Schema) {
 }
 
 /** The keywords whose value is a schema, or a list of them. */
-const SCHEMA_KEYWORDS = new Set([
+export const SCHEMA_KEYWORDS = new Set([
   'items',
   'prefixItems',
   'unevaluatedItems',
@@ -57,7 +57,11 @@ const SCHEMA_KEYWORDS = new Set([
 ])
 
 /** The keywords whose value has a schema under each name. */
-const NAMED_SCHEMA_KEYWORDS = new Set(['properties', 'patternProperties', 'dependentSchemas'])
+export const NAMED_SCHEMA_KEYWORDS = new Set([
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+])
 
 /** The keywords of a least value: of two, the higher holds for both. */
 const LOWER_BOUNDS = new Set([
