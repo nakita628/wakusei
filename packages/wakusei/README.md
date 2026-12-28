@@ -533,7 +533,7 @@ Each handler file is named after the first segment of its paths in kebab-case: `
 
 ## Full Config Reference
 
-`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into handler stubs implementing it ([Template](#template)) and `client` into a typed client (both rejected in server mode). With a `.ts` file as `output`, both still apply: `template.output` (default `src/handlers`) and `client.output` are taken from the working directory, and the contract is imported from that file. Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
+`mode: 'contract'` writes an `@orpc/contract` router; `template` opts into handler stubs implementing it ([Template](#template)) and `client` into a typed client (both rejected in server mode). With a `.ts` file as `output`, both still apply: `template.output` (default `src/handlers`) and `client.output` are taken from the working directory, and the contract is imported from that file. That file is one module, which declares the schemas only (`exportSchemasTypes` applies there): `components` and the `export*` flag of any other kind are rejected with it, in both modes, so use a directory as `output` to write them. Without `components` and without an `export*` flag for another kind, contract mode declares the schemas in `src/contract.ts` itself, so the router and its schemas are one file; set `components` (`components: {}` is enough for `src/components/index.ts`) to give them a module of their own. `components.output` (one aggregate file) is mutually exclusive with the per-type fields (`schemas`, `responses`, ...). Server mode is the one-shot CLI (`wakusei openapi.yaml`) and does not need a config file.
 
 `pathAlias`, `prefix` and `package` are checked here because they are spliced into the generated code verbatim: a quote, a backslash or whitespace would close a `'...'` literal early.
 
@@ -590,7 +590,8 @@ export default defineConfig({
   importExtension: '.js',
 
   // Export options (OpenAPI Components Object). A flagged kind is generated;
-  // without components.output each one gets its own file. *Types adds
+  // without components.output each one gets its own file. Rejected, but for
+  // exportSchemas and exportSchemasTypes, when output is a .ts file. *Types adds
   // export type next to each schema, parameter, header or media type.
   exportSchemas: true, // schema constants stay export const (handlers import them)
   exportSchemasTypes: true, // export type for each schema (default true)
