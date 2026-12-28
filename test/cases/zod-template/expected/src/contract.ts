@@ -65,6 +65,14 @@ export const LikesSchema = z.object({ count: z.int().min(0) })
 
 export type LikesSchema = z.infer<typeof LikesSchema>
 
+export const CountSchema = z.int().min(1)
+
+export type CountSchema = z.infer<typeof CountSchema>
+
+export const FlagSchema = z.boolean()
+
+export type FlagSchema = z.infer<typeof FlagSchema>
+
 export const contract = {
   getPosts: oc
     .meta(
@@ -291,6 +299,69 @@ export const contract = {
     )
     .output(
       z.object({ postId: z.int(), payload: z.any(), note: z.string().nullable().exactOptional() }),
+    ),
+  getPostsPostIdComments: oc
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/posts/{postId}/comments',
+        inputStructure: 'detailed',
+        outputStructure: 'detailed',
+      }),
+    )
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        query: z.object({
+          count: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        headers: z
+          .object({
+            'x-depth': z
+              .preprocess(
+                (val) =>
+                  typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                    ? globalThis.Number(val)
+                    : val,
+                z.number().int().min(1).max(5),
+              )
+              .exactOptional(),
+          })
+          .exactOptional(),
+      }),
+    )
+    .output(
+      z.object({
+        status: z.literal(200).meta({ description: 'As many comments as asked for' }),
+        headers: z.object({
+          'x-rate-limit': z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        body: z.object({
+          postId: CountSchema,
+          count: CountSchema,
+          depth: CountSchema.exactOptional(),
+        }),
+      }),
     ),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))

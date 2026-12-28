@@ -1,4 +1,4 @@
-import type { Parameter, Schema } from 'oas-truth'
+import type { ParamIn, Parameter, Schema } from 'oas-truth'
 import {
   isParamStyle,
   makeAdapter,
@@ -12,6 +12,7 @@ import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
 import type { OperationInfo, SuccessResponse } from '../helper/operations.js'
 import { getBodySchema, getJsonSchema } from '../helper/operations.js'
+import { inlineReferences, isAnnotation, isBareReference } from '../helper/references.js'
 
 type ProcedureContext = {
   readonly lib: SchemaLib
@@ -33,68 +34,61 @@ function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
 }
 
 /**
- * The keywords that describe a schema and check nothing (JSON Schema's annotations, OpenAPI's
- * `example`, `externalDocs` and `xml`). A `$ref` with only these beside it is its component.
+ * `schema` as the expression `toExpression` writes, in which a reference names the identifier
+ * its component is declared under, as a component's own declaration does: `User2Schema` for
+ * `User` beside `user`, whose names collide.
  */
-const ANNOTATIONS = new Set([
-  '$ref',
-  '$comment',
-  'title',
-  'description',
-  'default',
-  'deprecated',
-  'readOnly',
-  'writeOnly',
-  'examples',
-  'example',
-  'externalDocs',
-  'xml',
-])
-
-/** Whether `schema` is a `$ref` with nothing beside it that checks a value. */
-function isBareReference(schema: Schema) {
-  return (
-    schema.$ref !== undefined &&
-    Object.keys(schema).every((key) => ANNOTATIONS.has(key) || key.startsWith('x-'))
-  )
-}
-
-/**
- * The declared schema a bare `$ref` points at, or the schema as an expression. A reference
- * anywhere in it names the identifier its component is declared under, as a component's own
- * declaration does: `User2Schema` for `User` beside `user`, whose names collide. A `$ref` with
- * a keyword beside it that checks a value (`required: [name]`) checks that too.
- */
-function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
-  const declared =
-    schema.$ref !== undefined && isBareReference(schema)
-      ? makeSchemaVarName(schema.$ref, context.identifiers)
-      : undefined
-  if (declared !== undefined) return declared
-  const adapter = makeAdapter(context.lib)
+function makeExpression(
+  schema: Schema,
+  context: ProcedureContext,
+  toExpression: ReturnType<typeof makeAdapter>['toExpression'],
+) {
   const options = {
     identifiers: context.identifiers,
     ...(context.schemas !== undefined && { schemas: context.schemas }),
   }
   // A `$ref` with keywords beside it is read as a whole, which an `allOf` of it is.
   const whole = schema.$ref === undefined ? schema : { allOf: [schema] }
+  const adapter = { ...makeAdapter(context.lib), toExpression }
   return (
-    makeSchemaReplacements({ schema: whole }, adapter, options).get(whole) ??
-    adapter.toExpression(schema)
+    makeSchemaReplacements({ schema: whole }, adapter, options).get(whole) ?? toExpression(schema)
   )
 }
 
 /**
- * A form body or one of its values as an expression, read from text as a query parameter is
- * (`"3"` for an integer); a `format: binary` string is a file. A bare `$ref` is read so too,
- * through its component.
+ * The declared schema a bare `$ref` points at, or the schema as an expression. A `$ref` with a
+ * keyword beside it that checks a value (`required: [name]`) checks that too.
  */
-function makeFormExpression(schema: Schema, context: ProcedureContext) {
-  const component =
+function makeSchemaExpression(schema: Schema, context: ProcedureContext) {
+  const declared =
     schema.$ref !== undefined && isBareReference(schema)
-      ? context.schemas?.[schemaRefToName(schema.$ref)]
+      ? makeSchemaVarName(schema.$ref, context.identifiers)
       : undefined
-  return makeAdapter(context.lib).toExpression(component ?? schema, 'query')
+  return declared ?? makeExpression(schema, context, makeAdapter(context.lib).toExpression)
+}
+
+/**
+ * The schema of a value that arrives as text (a parameter, a response header, a form body or
+ * one of its values) as an expression that reads it: `"3"` for an integer. A component is
+ * declared for a JSON value, which `"3"` is not, so a `$ref` is read through the schema it
+ * points to, as if that were written in its place. One that reads its text as its declaration
+ * reads a JSON value (a string, an `enum` of strings) stays the declared schema.
+ */
+function makeTextExpression(
+  schema: Schema,
+  context: ProcedureContext,
+  paramIn: ParamIn,
+  style: ReturnType<typeof makeParameterOptions> = {},
+) {
+  const { toExpression } = makeAdapter(context.lib)
+  const inlined = inlineReferences(
+    schema,
+    context.schemas ?? {},
+    (component) => toExpression(component, paramIn, style) === toExpression(component),
+  )
+  return makeExpression(inlined, context, (named, _, options) =>
+    toExpression(named, paramIn, { ...options, ...style }),
+  )
 }
 
 /**
@@ -195,7 +189,7 @@ function isJoinable(body: Schema, resolved: Schema | undefined) {
     (schema) =>
       isObjectType(schema.type) &&
       Object.keys(schema).every(
-        (key) => JOINABLE.has(key) || ANNOTATIONS.has(key) || key.startsWith('x-'),
+        (key) => key === '$ref' || JOINABLE.has(key) || isAnnotation(key),
       ) &&
       (schema.required ?? []).every((key) => Object.hasOwn(properties, key)),
   )
@@ -245,7 +239,6 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * the operation has it, and `body` required when the request body is.
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
-  const adapter = makeAdapter(context.lib)
   const library = getLibrary(context.lib)
   // Path parameters come first, as the path reads; a path parameter is always required. A
   // header is named in lower case, as oRPC reads the headers.
@@ -261,8 +254,9 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
           isRequired,
           code: library.field(
             key,
-            adapter.toExpression(
+            makeTextExpression(
               makeParameterSchema(parameter),
+              context,
               location,
               makeParameterOptions(parameter),
             ),
@@ -273,9 +267,10 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
   )
   const requestBody = getBodySchema(operation.requestBody?.content)
   const body = requestBody?.schema
+  // The values of a form are read as query parameters are; a `format: binary` one is a file.
   const expressionOf = (schema: Schema) =>
     requestBody?.isForm === true
-      ? makeFormExpression(schema, context)
+      ? makeTextExpression(schema, context, 'query')
       : makeSchemaExpression(schema, context)
   if (body !== undefined && parameterFields.length === 0) {
     return { code: `.input(${expressionOf(body)})`, isDetailed: false }
@@ -360,7 +355,12 @@ function makeOutput(operation: OperationInfo, context: ProcedureContext) {
     const headers = response.headers.map(({ name, header }) =>
       library.field(
         name,
-        adapter.toExpression(makeParameterSchema(header), 'header', makeParameterOptions(header)),
+        makeTextExpression(
+          makeParameterSchema(header),
+          context,
+          'header',
+          makeParameterOptions(header),
+        ),
         header.required === true,
       ),
     )

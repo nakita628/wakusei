@@ -62,3 +62,11 @@ export type ErrorSchema = z.infer<typeof ErrorSchema>
 export const LikesSchema = z.object({ count: z.int().min(0) })
 
 export type LikesSchema = z.infer<typeof LikesSchema>
+
+export const CountSchema = z.int().min(1)
+
+export type CountSchema = z.infer<typeof CountSchema>
+
+export const FlagSchema = z.boolean()
+
+export type FlagSchema = z.infer<typeof FlagSchema>

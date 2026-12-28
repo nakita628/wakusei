@@ -158,6 +158,36 @@ paths:
                   postId: { type: integer }
                   payload: {}
                   note: { type: [string, 'null'] }
+  # Each value that arrives as text names a component, which is declared for a JSON value: it is
+  # read as the schema the $ref points to. In the JSON body it is the component.
+  /posts/{postId}/comments:
+    get:
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Count' }
+        - name: count
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Count' }
+        - name: X-Depth
+          in: header
+          schema: { $ref: '#/components/schemas/Count', maximum: 5 }
+      responses:
+        '200':
+          description: As many comments as asked for
+          headers:
+            X-Rate-Limit: { required: true, schema: { $ref: '#/components/schemas/Count' } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [postId, count]
+                properties:
+                  postId: { $ref: '#/components/schemas/Count' }
+                  count: { $ref: '#/components/schemas/Count' }
+                  depth: { $ref: '#/components/schemas/Count' }
   /users/{id}:
     get:
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
@@ -198,7 +228,9 @@ paths:
             schema:
               type: object
               required: [email]
-              properties: { email: { type: string }, weekly: { type: boolean } }
+              properties:
+                email: { type: string }
+                weekly: { $ref: '#/components/schemas/Flag' }
       responses:
         '201':
           description: Subscribed
@@ -252,6 +284,8 @@ components:
     User: { type: object, required: [id], properties: { id: { type: string } } }
     Error: { type: object, required: [message], properties: { message: { type: string } } }
     Likes: { type: object, required: [count], properties: { count: { type: integer, minimum: 0 } } }
+    Count: { type: integer, minimum: 1 }
+    Flag: { type: boolean }
   parameters:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
   headers:

@@ -808,6 +808,142 @@ describe('a $ref with keywords beside it', () => {
   })
 })
 
+/** The operations of `GET /pets` with a parameter `count` of `schema` in `location`. */
+function makePets(location: string, schema: unknown, options: object = {}) {
+  return operationsOf({
+    [location === 'path' ? '/pets/{count}' : '/pets']: {
+      get: {
+        parameters: [{ name: 'count', in: location, required: true, schema, ...options }],
+        responses: { '204': { description: 'No Content' } },
+      },
+    },
+  })
+}
+
+describe('a $ref whose value arrives as text', () => {
+  const COUNT = { type: 'integer', minimum: 1 }
+  const components = {
+    Count: COUNT,
+    Status: { type: 'string', enum: ['open', 'closed'] },
+    status: { type: 'string' },
+    Ranked: {
+      type: 'object',
+      required: ['rank'],
+      properties: { rank: { $ref: '#/components/schemas/Count' } },
+    },
+  }
+  const READ_COUNT =
+    "z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int().min(1))"
+  const REF = { $ref: '#/components/schemas/Count' }
+  const makeContext = (lib: 'zod' | 'valibot' | 'arktype' = 'zod') => ({
+    ...context,
+    lib,
+    schemas: components as never,
+    identifiers: makeSchemaIdentifiers(components),
+  })
+  /** The input of the contract of `GET /pets` with `schema` for its query parameter `count`. */
+  const makeQuery = (schema: unknown) =>
+    makeContract(makePets('query', schema), makeContext())
+      .replace(/^.*\.input\(z\.object\(\{count:/u, '')
+      .replace(/\}\)\)\} as const$/u, '')
+
+  it.each([
+    [
+      'query',
+      'getPets',
+      `meta(openapi({method:"GET",path:"/pets",successStatus:204})).input(z.object({count:${READ_COUNT}}))`,
+    ],
+    [
+      'path',
+      'getPetsCount',
+      `meta(openapi({method:"GET",path:"/pets/{count}",successStatus:204})).input(z.object({count:${READ_COUNT}}))`,
+    ],
+    [
+      'header',
+      'getPets',
+      `meta(openapi({method:"GET",path:"/pets",successStatus:204,inputStructure:"detailed"})).input(z.object({headers:z.object({count:${READ_COUNT}})}))`,
+    ],
+  ])('reads a %s parameter as the schema it points to, in both modes', (location, name, chain) => {
+    const ops = makePets(location, REF)
+    expect(makeServerProcedures(ops, makeContext())).toBe(
+      `export const ${name}=os.${chain}.handler(async({input})=>{})`,
+    )
+    expect(makeContract(ops, makeContext())).toBe(
+      `export const contract={${name}:oc.${chain}} as const`,
+    )
+  })
+
+  it.each([
+    ['zod', 'query'],
+    ['zod', 'path'],
+    ['zod', 'header'],
+    ['valibot', 'query'],
+    ['valibot', 'path'],
+    ['valibot', 'header'],
+    ['arktype', 'query'],
+    ['arktype', 'path'],
+    ['arktype', 'header'],
+  ] as const)(
+    'reads as the schema written in its place does, in %s from the %s',
+    (lib, location) => {
+      const list = { type: 'array', items: REF, maxItems: 3 }
+      const style = { style: location === 'query' ? 'form' : 'simple', explode: false }
+      expect(makeContract(makePets(location, REF), makeContext(lib))).toBe(
+        makeContract(makePets(location, COUNT), makeContext(lib)),
+      )
+      expect(makeContract(makePets(location, list, style), makeContext(lib))).toBe(
+        makeContract(makePets(location, { ...list, items: COUNT }, style), makeContext(lib)),
+      )
+    },
+  )
+
+  it('checks a keyword beside it, and keeps its default and description', () => {
+    expect(makeQuery({ ...REF, maximum: 5, default: 2, description: 'How many' })).toBe(
+      `${READ_COUNT.replace('.min(1)', '.min(1).max(5)')}.default(2).meta({description:"How many"})`,
+    )
+  })
+
+  it('stays the declared schema when that reads the text, with what is beside it', () => {
+    const status = { $ref: '#/components/schemas/Status' }
+    expect(makeQuery(status)).toBe('StatusSchema')
+    expect(makeQuery({ ...status, default: 'open', description: 'Which' })).toBe(
+      'StatusSchema.default("open").meta({description:"Which"})',
+    )
+    expect(makeQuery({ $ref: '#/components/schemas/status' })).toBe('Status2Schema')
+    expect(makeQuery({ type: 'array', items: status })).toBe(
+      'z.preprocess((val)=>(val===undefined||globalThis.Array.isArray(val)?val:[val]),z.array(StatusSchema))',
+    )
+  })
+
+  it('reads the values of a form through the components in it, joined with parameters or not', () => {
+    const schema = {
+      type: 'object',
+      required: ['count', 'best'],
+      properties: { count: REF, best: { $ref: '#/components/schemas/Ranked' } },
+    }
+    const requestBody = {
+      required: true,
+      content: { 'application/x-www-form-urlencoded': { schema } },
+    }
+    const responses = { '204': { description: 'No Content' } }
+    const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
+    const fields = `count:${READ_COUNT},best:z.object({rank:${READ_COUNT}})`
+    expect(
+      makeContract(operationsOf({ '/pets': { post: { requestBody, responses } } }), makeContext()),
+    ).toBe(
+      `export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets",successStatus:204})).input(z.object({${fields}}))} as const`,
+    )
+    expect(
+      makeContract(
+        operationsOf({ '/pets/{id}': { put: { parameters: [id], requestBody, responses } } }),
+        makeContext(),
+      ),
+    ).toBe(
+      `export const contract={putPetsId:oc.meta(openapi({method:"PUT",path:"/pets/{id}",successStatus:204})).input(z.object({id:z.string(),${fields}}))} as const`,
+    )
+  })
+})
+
 describe('an object body whose properties are checked together, next to parameters', () => {
   const ID = { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
   const NAME_OR_CODE = {
@@ -1242,33 +1378,45 @@ describe('several 2xx responses, or one with a required header', () => {
     )
   })
 
-  it('is one object for one 2xx response with a required header, read from text, of a component', () => {
-    const document = {
-      openapi: '3.1.0',
-      info: { title: 'Pets', version: '1' },
-      paths: {
-        '/pets': {
-          get: {
-            responses: {
-              '200': {
-                description: 'OK',
-                headers: {
-                  'X-Rate-Limit': { $ref: '#/components/headers/RateLimit' },
-                  'X-Trace': { schema: { type: 'string' } },
-                  'Content-Type': { required: true, schema: { type: 'string' } },
+  it.each([
+    ['an integer', { type: 'integer' }],
+    ['a $ref to one', { $ref: '#/components/schemas/Limit' }],
+  ])(
+    'is one object for one 2xx response with a required header of a component, %s read from text',
+    (_, schema) => {
+      const document = {
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1' },
+        paths: {
+          '/pets': {
+            get: {
+              responses: {
+                '200': {
+                  description: 'OK',
+                  headers: {
+                    'X-Rate-Limit': { $ref: '#/components/headers/RateLimit' },
+                    'X-Trace': { schema: { type: 'string' } },
+                    'Content-Type': { required: true, schema: { type: 'string' } },
+                  },
+                  content: PET,
                 },
-                content: PET,
               },
             },
           },
         },
-      },
-      components: { headers: { RateLimit: { required: true, schema: { type: 'integer' } } } },
-    }
-    expect(makeContract(makeOperations(document as never), context)).toBe(
-      `export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",outputStructure:"detailed"})).output(z.object({status:z.literal(200).meta({description:"OK"}),headers:z.object({"x-rate-limit":${INT},"x-trace":z.string().exactOptional()}),body:PetSchema}))} as const`,
-    )
-  })
+        components: { headers: { RateLimit: { required: true, schema } } },
+      }
+      const limits = { ...schemas, Limit: { type: 'integer' } }
+      const ctx = {
+        ...context,
+        schemas: limits as never,
+        identifiers: makeSchemaIdentifiers(limits),
+      }
+      expect(makeContract(makeOperations(document as never), ctx)).toBe(
+        `export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",outputStructure:"detailed"})).output(z.object({status:z.literal(200).meta({description:"OK"}),headers:z.object({"x-rate-limit":${INT},"x-trace":z.string().exactOptional()}),body:PetSchema}))} as const`,
+      )
+    },
+  )
 
   const TARGET = { required: true, schema: { type: 'string', minLength: 1 } }
   const DESCRIBED = {

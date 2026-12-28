@@ -67,6 +67,21 @@ export const postPostsPostIdEvents = os.handler(async ({ input }) => {
   }
 })
 
+// Values that arrive as text under the name of a component arrive here read, as numbers. The
+// response header is given as the text it travels as.
+export const getPostsPostIdComments = os.handler(async ({ input }) => {
+  const depth = input.headers?.['x-depth']
+  return {
+    status: 200,
+    headers: { 'x-rate-limit': '60' },
+    body: {
+      postId: input.params.postId,
+      count: input.query.count,
+      ...(depth === undefined ? {} : { depth }),
+    },
+  }
+})
+
 // An expression body: the whole argument of `.handler(...)` is the user's, not only a block.
 export const putPostsPostIdRatings = os.handler(async ({ input }) =>
   input.query?.replace === true ? input.body : [input.params.postId, ...input.body],

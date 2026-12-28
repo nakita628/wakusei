@@ -236,6 +236,8 @@ Without a JSON body, a `multipart/form-data` or `application/x-www-form-urlencod
 
 A `$ref` is its component (`PetSchema`) when nothing beside it checks a value (`description`, `default` and `examples` don't). A keyword beside it that does, such as `required: [name]` in OpenAPI 3.1, is checked too.
 
+A component is declared for JSON values, but a parameter, a response header and the values of a form arrive as text. There, a `$ref` is read as the schema it points to, with the keywords beside it, as if the document had that schema in its place: with `Count` an `integer` of `minimum: 1`, `count: { $ref: '#/components/schemas/Count' }` takes `?count=3` as the number 3. A component whose declaration reads its text as well, such as a string or an `enum` of strings, stays the component (`StatusSchema`). So do the members a `discriminator` names, and a `$ref` that leads back to the component it is in: their numbers and booleans are not read from text.
+
 ### Procedure Output
 
 The output of a procedure is the JSON body of its 2xx response. When the operation has several 2xx responses, or one with a required header, the output is oRPC's detailed one (`outputStructure: 'detailed'`), a `{ status, headers, body }` per 2xx response:
