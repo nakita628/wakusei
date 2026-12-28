@@ -202,6 +202,22 @@ describe.each([
     ).toStrictEqual({ status: 200, body: { postId: 3, payload: 'hello', note: null } })
   })
 
+  it('checks the properties of the component a body extends, and hands over those of both', async () => {
+    const request = await makeRequest(name)
+    expect(
+      await request('POST', '/posts/3/revisions', { title: 'B', reason: 'typo' }),
+    ).toStrictEqual({ status: 200, body: { postId: 3, title: 'B', reason: 'typo' } })
+    // The extended component's property left out or of another type, then the extending one's.
+    const rejected = await Promise.all(
+      [{ reason: 'typo' }, { reason: 'typo', title: 42 }, { title: 'B' }].map((body) =>
+        request('POST', '/posts/3/revisions', body),
+      ),
+    )
+    expect(rejected).toStrictEqual(
+      Array.from({ length: 3 }, () => ({ status: 400, body: { code: 'BAD_REQUEST' } })),
+    )
+  })
+
   it('answers with the status the handler picks, and the header that status requires', async () => {
     const request = await makeRequest(name)
     expect(await request('POST', '/posts/5/likes')).toStrictEqual({

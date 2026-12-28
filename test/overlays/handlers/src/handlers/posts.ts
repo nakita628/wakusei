@@ -82,6 +82,11 @@ export const getPostsPostIdComments = os.handler(async ({ input }) => {
   }
 })
 
+// The component of the body extends another through a `$ref`: the properties of both arrive.
+export const postPostsPostIdRevisions = os.handler(async ({ input }) => {
+  return { postId: input.params.postId, title: input.body.title, reason: input.body.reason }
+})
+
 // An expression body: the whole argument of `.handler(...)` is the user's, not only a block.
 export const putPostsPostIdRatings = os.handler(async ({ input }) =>
   input.query?.replace === true ? input.body : [input.params.postId, ...input.body],

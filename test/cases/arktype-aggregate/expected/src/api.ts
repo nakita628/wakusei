@@ -123,6 +123,10 @@ export const FlagSchema = type('boolean')
 
 export type FlagSchema = typeof FlagSchema.infer
 
+export const RevisionSchema = type(CreatePostSchema).and(type({ reason: 'string' }))
+
+export type RevisionSchema = typeof RevisionSchema.infer
+
 export const BadRequestResponse = {
   description: 'Bad request',
   content: { 'application/json': { schema: ErrorSchema } },

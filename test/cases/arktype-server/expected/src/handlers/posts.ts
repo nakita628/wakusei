@@ -8,6 +8,7 @@ import {
   LikesSchema,
   PostSchema,
   PostStatusSchema,
+  RevisionSchema,
 } from '../components'
 
 export const getPosts = os
@@ -387,4 +388,33 @@ export const getPostsPostIdComments = os
         ...(depth === undefined ? {} : { depth }),
       },
     }
+  })
+
+export const postPostsPostIdRevisions = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/revisions',
+      successDescription: 'Revised',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    type({
+      params: type({
+        postId: type('string')
+          .pipe((data, ctx) => {
+            const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+              ? globalThis.Number(data)
+              : globalThis.Number.NaN
+            return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+          })
+          .to('number.integer >= 1'),
+      }),
+      body: RevisionSchema,
+    }),
+  )
+  .output(type({ postId: 'number.integer', title: 'string', reason: 'string' }))
+  .handler(async ({ input }) => {
+    return { postId: input.params.postId, title: input.body.title, reason: input.body.reason }
   })

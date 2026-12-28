@@ -73,6 +73,10 @@ export const FlagSchema = z.boolean()
 
 export type FlagSchema = z.infer<typeof FlagSchema>
 
+export const RevisionSchema = z.intersection(CreatePostSchema, z.object({ reason: z.string() }))
+
+export type RevisionSchema = z.infer<typeof RevisionSchema>
+
 export const contract = {
   getPosts: oc
     .meta(
@@ -363,6 +367,30 @@ export const contract = {
         }),
       }),
     ),
+  postPostsPostIdRevisions: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/revisions',
+        successDescription: 'Revised',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        body: RevisionSchema,
+      }),
+    )
+    .output(z.object({ postId: z.int(), title: z.string(), reason: z.string() })),
   getUsersId: oc
     .meta(openapi({ method: 'GET', path: '/users/{id}' }))
     .input(z.object({ id: z.string() }))

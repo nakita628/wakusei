@@ -75,3 +75,7 @@ export const getPostsPostIdComments = os.getPostsPostIdComments.handler(async ({
     },
   }
 })
+
+export const postPostsPostIdRevisions = os.postPostsPostIdRevisions.handler(async ({ input }) => {
+  return { postId: input.params.postId, title: input.body.title, reason: input.body.reason }
+})

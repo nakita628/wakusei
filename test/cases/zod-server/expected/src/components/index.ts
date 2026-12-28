@@ -70,3 +70,7 @@ export type CountSchema = z.infer<typeof CountSchema>
 export const FlagSchema = z.boolean()
 
 export type FlagSchema = z.infer<typeof FlagSchema>
+
+export const RevisionSchema = z.intersection(CreatePostSchema, z.object({ reason: z.string() }))
+
+export type RevisionSchema = z.infer<typeof RevisionSchema>

@@ -8,6 +8,7 @@ import {
   LikesSchema,
   PostSchema,
   PostStatusSchema,
+  RevisionSchema,
 } from '../components'
 
 export const getPosts = os
@@ -359,4 +360,32 @@ export const getPostsPostIdComments = os
         ...(depth === undefined ? {} : { depth }),
       },
     }
+  })
+
+export const postPostsPostIdRevisions = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/revisions',
+      successDescription: 'Revised',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      body: RevisionSchema,
+    }),
+  )
+  .output(z.object({ postId: z.int(), title: z.string(), reason: z.string() }))
+  .handler(async ({ input }) => {
+    return { postId: input.params.postId, title: input.body.title, reason: input.body.reason }
   })
