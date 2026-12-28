@@ -482,6 +482,29 @@ const sharedFields = {
 }
 
 /**
+ * The export flags of a kind other than the schemas: a `.ts` file as `output` is one module,
+ * which declares the schemas and nothing else, so none of them would be written.
+ */
+const SINGLE_FILE_REJECTED_FLAGS = [
+  'exportResponses',
+  'exportParameters',
+  'exportParametersTypes',
+  'exportExamples',
+  'exportRequestBodies',
+  'exportHeaders',
+  'exportHeadersTypes',
+  'exportSecuritySchemes',
+  'exportLinks',
+  'exportCallbacks',
+  'exportPathItems',
+  'exportMediaTypes',
+  'exportMediaTypesTypes',
+] as const
+
+const SINGLE_FILE_MESSAGE =
+  'a .ts file as output is one module, which declares the schemas only; use a directory as output to write the components'
+
+/**
  * `mode` pins each member, so a config is checked against the variant it names: a
  * `server` config that sets `template` fails on `template`, not on `mode`.
  */
@@ -516,7 +539,18 @@ const ConfigSchema = Schema.Union([
     ),
     client: Schema.optionalKey(ClientSchema),
   }),
-]).annotate({ title: 'wakusei config' })
+])
+  .check(
+    Schema.makeFilter((config) => {
+      if (!config.output.endsWith('.ts')) return undefined
+      if (config.components !== undefined) {
+        return { path: ['components'], issue: SINGLE_FILE_MESSAGE }
+      }
+      const flag = SINGLE_FILE_REJECTED_FLAGS.find((name) => config[name])
+      return flag === undefined ? undefined : { path: [flag], issue: SINGLE_FILE_MESSAGE }
+    }),
+  )
+  .annotate({ title: 'wakusei config' })
 
 /** A validated config: every flag and the schema library filled in. */
 export type Config = typeof ConfigSchema.Type

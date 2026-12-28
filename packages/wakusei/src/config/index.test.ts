@@ -458,6 +458,20 @@ describe('parseConfig', () => {
       { ...base, pathAlias: 'foo\nbar' },
       'pathAlias: must be an import prefix, with no whitespace or quotes',
     ],
+    [
+      'components with a .ts file as output',
+      {
+        ...base,
+        output: 'src/api.ts',
+        components: { parameters: { output: 'src/parameters.ts' } },
+      },
+      'components: a .ts file as output is one module, which declares the schemas only; use a directory as output to write the components',
+    ],
+    [
+      'the export flag of a kind other than the schemas with a .ts file as output',
+      { ...base, output: 'src/api.ts', exportParameters: true },
+      'exportParameters: a .ts file as output is one module, which declares the schemas only; use a directory as output to write the components',
+    ],
   ])('rejects %s', async (_, config, message) => {
     await expect(parseError(config)).resolves.toBe(`Invalid config: ${message}`)
   })
