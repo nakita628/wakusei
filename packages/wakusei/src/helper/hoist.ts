@@ -2,7 +2,7 @@ import type { OpenAPI } from 'oas-truth'
 import { isRecord, toIdentifierPascalCase } from 'oas-truth'
 
 import { getByPointer, parsePointer } from './operations.js'
-import { NAMED_SCHEMA_KEYWORDS, SCHEMA_KEYWORDS } from './references.js'
+import { isBareReference, NAMED_SCHEMA_KEYWORDS, SCHEMA_KEYWORDS } from './references.js'
 
 /** The keywords whose value is a schema, or a list of them, older drafts' among them. */
 const SUBSCHEMA_KEYWORDS = new Set([...SCHEMA_KEYWORDS, 'contentSchema', 'additionalItems'])
@@ -40,12 +40,20 @@ function toPointer(tokens: readonly string[]) {
 
 /**
  * `schema` with `rewrite` over each `$ref` in it, at any depth: of its subschemas, of the members
- * of a `discriminator` and of the `$ref`s its `mapping` names them by.
+ * of a `discriminator` and of the `$ref`s its `mapping` names them by. Each schema on the way is
+ * added to `schemas`, when given.
  */
-function mapSchemaReferences(schema: unknown, rewrite: (ref: string) => string): unknown {
-  if (Array.isArray(schema)) return schema.map((item) => mapSchemaReferences(item, rewrite))
+function mapSchemaReferences(
+  schema: unknown,
+  rewrite: (ref: string) => string,
+  schemas?: Set<unknown>,
+): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map((item: unknown) => mapSchemaReferences(item, rewrite, schemas))
+  }
   if (!isRecord(schema)) return schema
-  const each = (value: unknown) => mapSchemaReferences(value, rewrite)
+  schemas?.add(schema)
+  const each = (value: unknown) => mapSchemaReferences(value, rewrite, schemas)
   const entries = Object.entries(schema).map(([key, value]): readonly [string, unknown] => {
     if (key === '$ref' && typeof value === 'string') return [key, rewrite(value)]
     if (SUBSCHEMA_KEYWORDS.has(key)) return [key, each(value)]
@@ -178,10 +186,15 @@ const COMPONENT_READERS: {
 /**
  * `document` with `rewrite` over each `$ref` of a schema in it: of the schemas of parameters,
  * headers and media types, where the document has them by its structure, and of each entry of
- * `components.schemas`. Examples and extensions are left as they are.
+ * `components.schemas`. Examples and extensions are left as they are. Each schema on the way is
+ * added to `schemas`, when given.
  */
-function mapDocumentReferences(document: unknown, rewrite: (ref: string) => string) {
-  const read = (schema: unknown) => mapSchemaReferences(schema, rewrite)
+function mapDocumentReferences(
+  document: unknown,
+  rewrite: (ref: string) => string,
+  schemas?: Set<unknown>,
+) {
+  const read = (schema: unknown) => mapSchemaReferences(schema, rewrite, schemas)
   return mapRecord(document, (child, key) => {
     if (key === 'paths') return mapNamed(child, (item) => mapPathItemSchemas(item, read), true)
     if (key === 'webhooks') return mapNamed(child, (item) => mapPathItemSchemas(item, read))
@@ -214,11 +227,16 @@ function claimKey(name: string, taken: ReadonlySet<string>, n = 2): string {
   return taken.has(`${name}${n}`) ? claimKey(name, taken, n + 1) : `${name}${n}`
 }
 
+/** The top-level keys whose entries some documents keep schemas in, outside OpenAPI's fields. */
+const DEFINITIONS = ['definitions', '$defs']
+
 /**
  * The schemas a `$ref` of a schema points to outside `components.schemas` (the schema of a
- * request body that bundling keeps for the file two places use, a parameter's schema): each
- * with the tokens of where it is, in the order the document first refers to them. One inside
- * another is the part of it it is.
+ * request body that bundling keeps for the file two places use, a parameter's schema), as the
+ * tokens of where each is, in the order the document first refers to them, and the `$ref`s that
+ * point to a bare `$ref` (see {@link isBareReference}), by their pointer, with the `$ref` it
+ * stands for. One inside another is the part of it it is. A `$ref` that points to anything but a
+ * schema (a Parameter Object by mistake) is no target: moved, it would leave its place.
  */
 function makeForeignTargets(openapi: OpenAPI) {
   const refs = new Set<string>()
@@ -226,8 +244,16 @@ function makeForeignTargets(openapi: OpenAPI) {
     refs.add(ref)
     return ref
   }
-  mapDocumentReferences(openapi, collect)
+  const schemas = new Set<unknown>()
+  mapDocumentReferences(openapi, collect, schemas)
+  for (const key of DEFINITIONS) {
+    const definitions = Object.hasOwn(openapi, key)
+      ? getByPointer(openapi, toPointer([key]))
+      : undefined
+    mapNamed(definitions, (schema) => mapSchemaReferences(schema, (ref) => ref, schemas))
+  }
   const targets = new Map<string, readonly string[]>()
+  const aliases = new Map<string, string>()
   // A Set also goes through what is added to it on the way: the `$ref`s in a moved schema.
   for (const ref of refs) {
     const tokens = parsePointer(ref)
@@ -237,35 +263,62 @@ function makeForeignTargets(openapi: OpenAPI) {
       tokens.length > 0 &&
       !isUnder(tokens, ['components', 'schemas']) &&
       isRecord(target) &&
-      !targets.has(toPointer(tokens))
+      schemas.has(target) &&
+      !targets.has(toPointer(tokens)) &&
+      !aliases.has(toPointer(tokens))
     ) {
-      targets.set(toPointer(tokens), tokens)
-      mapSchemaReferences(target, collect)
+      if (isBareReference(target) && typeof target.$ref === 'string') {
+        aliases.set(toPointer(tokens), target.$ref)
+        refs.add(target.$ref)
+      } else {
+        targets.set(toPointer(tokens), tokens)
+        mapSchemaReferences(target, collect)
+      }
     }
   }
   const all = [...targets.values()]
-  return all.filter((tokens) => !all.some((other) => other !== tokens && isUnder(tokens, other)))
+  return {
+    targets: all.filter(
+      (tokens) => !all.some((other) => other !== tokens && isUnder(tokens, other)),
+    ),
+    aliases,
+  }
+}
+
+/** `ref`, or the `$ref` the bare `$ref` it points to stands for, through each in turn. */
+function followAliases(
+  ref: string,
+  aliases: ReadonlyMap<string, string>,
+  met: readonly string[] = [],
+): string {
+  const tokens = parsePointer(ref)
+  const next = tokens === undefined ? undefined : aliases.get(toPointer(tokens))
+  return next === undefined || met.includes(ref) ? ref : followAliases(next, aliases, [...met, ref])
 }
 
 /**
  * `openapi` with each schema a `$ref` of a schema points to outside `components.schemas` moved
  * there, and every `$ref` to it, or into it, pointing there: only the entries of
  * `components.schemas` are declared, so such a `$ref` would name a constant nothing declares.
- * Where the schema was, a `$ref` to its entry stands. The entry is named after where the schema
+ * Where the schema was, a `$ref` to its entry stands, unless it has a `$ref` of its own: a `$ref`
+ * to a `$ref` is read by one level where a body's properties join the parameters. A `$ref` to a
+ * bare `$ref` points where that one does instead, and nothing is moved for it. The entry is named after where the schema
  * was (`#/paths/~1pets/post/requestBody/content/application~1json/schema` is
  * `PathsPetsPostRequestBodyContentApplicationJson`), with a number after a name already taken,
  * and comes after the entries the document has, whose names stay as they are.
  */
 export function hoistSchemas(openapi: OpenAPI): OpenAPI {
   const taken = new Set(Object.keys(openapi.components?.schemas ?? {}))
-  const moves = makeForeignTargets(openapi).map((tokens) => {
+  const { targets, aliases } = makeForeignTargets(openapi)
+  const moves = targets.map((tokens) => {
     const named = tokens.at(-1) === 'schema' ? tokens.slice(0, -1) : tokens
     const key = claimKey(toIdentifierPascalCase(named.join(' ')) || 'Schema', taken)
     taken.add(key)
     return { tokens, key, schema: getByPointer(openapi, toPointer(tokens)) }
   })
-  if (moves.length === 0) return openapi
-  const rewrite = (ref: string) => {
+  if (moves.length === 0 && aliases.size === 0) return openapi
+  const rewrite = (written: string) => {
+    const ref = followAliases(written, aliases)
     const tokens = parsePointer(ref)
     const move = moves.find((entry) => tokens !== undefined && isUnder(tokens, entry.tokens))
     return tokens === undefined || move === undefined
@@ -273,8 +326,10 @@ export function hoistSchemas(openapi: OpenAPI): OpenAPI {
       : toPointer(['components', 'schemas', move.key, ...tokens.slice(move.tokens.length)])
   }
   const placed = moves.reduce<unknown>(
-    (document, { tokens, key }) =>
-      setAt(document, tokens, { $ref: toPointer(['components', 'schemas', key]) }),
+    (document, { tokens, key, schema }) =>
+      isRecord(schema) && schema.$ref !== undefined
+        ? document
+        : setAt(document, tokens, { $ref: toPointer(['components', 'schemas', key]) }),
     openapi,
   )
   const withEntries = setAt(placed, ['components', 'schemas'], {

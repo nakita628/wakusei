@@ -10,6 +10,20 @@ function document(rest: { readonly [k: string]: unknown }): OpenAPI {
   return { openapi: '3.1.0', info: INFO, ...rest }
 }
 
+/** The paths of a document with `POST /pets`, whose body and output are the schemas given. */
+function postPets(bodySchema: unknown, outputSchema: unknown) {
+  return {
+    '/pets': {
+      post: {
+        requestBody: { content: { 'application/json': { schema: bodySchema } } },
+        responses: {
+          '200': { description: 'ok', content: { 'application/json': { schema: outputSchema } } },
+        },
+      },
+    },
+  }
+}
+
 describe('hoistSchemas', () => {
   it('leaves a document whose schemas refer to components.schemas only as it is', () => {
     const openapi = document({
@@ -248,6 +262,44 @@ describe('hoistSchemas', () => {
             example: { $ref: '#/components/schemas/ComponentsHeadersSchema' },
             'x-pet': { $ref: '#/components/schemas/ComponentsHeadersSchema' },
             ComponentsHeadersSchema: PET,
+          },
+        },
+      }),
+    )
+  })
+
+  it('moves nothing a $ref points to that is no schema', () => {
+    const openapi = document({
+      components: {
+        parameters: { Count: { name: 'count', in: 'query', schema: { type: 'integer' } } },
+        schemas: { Count: { $ref: '#/components/parameters/Count' }, All: { $ref: '#/paths' } },
+      },
+      paths: {},
+    })
+    expect(hoistSchemas(openapi)).toBe(openapi)
+  })
+
+  it('points a $ref to a bare $ref where that one points, and keeps a $ref with keywords in place', () => {
+    const body = '#/paths/~1pets/post/requestBody/content/application~1json/schema'
+    const output = '#/paths/~1pets/post/responses/200/content/application~1json/schema'
+    const pet = { $ref: '#/components/schemas/Pet' }
+    const narrowed = { $ref: '#/components/schemas/Pet', required: ['name'] }
+    expect(
+      hoistSchemas(
+        document({
+          paths: postPets({ ...pet, description: 'A pet' }, narrowed),
+          components: { schemas: { Pet: PET, A: { $ref: body }, B: { $ref: output } } },
+        }),
+      ),
+    ).toStrictEqual(
+      document({
+        paths: postPets({ ...pet, description: 'A pet' }, narrowed),
+        components: {
+          schemas: {
+            Pet: PET,
+            A: pet,
+            B: { $ref: '#/components/schemas/PathsPetsPostResponses200ContentApplicationJson' },
+            PathsPetsPostResponses200ContentApplicationJson: narrowed,
           },
         },
       }),
