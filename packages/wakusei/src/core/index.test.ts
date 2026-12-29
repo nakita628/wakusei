@@ -2481,7 +2481,7 @@ export const getNodes = os
 `)
     })
 
-    it('drops the type an earlier version named after a key that hides a global type (#217)', async () => {
+    it('keeps the type an earlier version named after a key that hides a global type, as the user may read it (#217)', async () => {
       fs.writeFileSync(
         'errors.yaml',
         `openapi: 3.1.0
@@ -2520,7 +2520,7 @@ export const ErrorSchema = z.object({ message: z.string().exactOptional() })
       )
       await generate({ input: 'errors.yaml', output: 'src/api.ts' })
       expect(read('src/api.ts')).toBe(
-        `${schema}\nexport type ErrorType = z.infer<typeof ErrorSchema>\n\n${procedure}`,
+        `${schema}\nexport type ErrorType = z.infer<typeof ErrorSchema>\n\nexport type Error = z.infer<typeof ErrorSchema>\n\n${procedure}`,
       )
     })
 

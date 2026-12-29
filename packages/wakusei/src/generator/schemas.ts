@@ -29,20 +29,18 @@ export function makeSchemaDeclarations(
  * The statements an earlier wakusei wrote beside `declarations` that this one writes no more,
  * for the merge of a single-file server to retire (`mergeProcedureFile`): the type named after
  * the constant, `export type PetSchema=z.infer<typeof PetSchema>`, whose place the type named
- * after the key takes, and the type named after the key where this one has `Type` after it
- * (`export type Error=z.infer<typeof ErrorSchema>`, now `ErrorType`). It does not read the
- * schema, so it reads the same whatever the document says. The type a recursive schema's
- * annotation named (`type NodeType`) goes as a type only the generator's declarations read.
+ * after the key takes. It does not read the schema, so it reads the same whatever the
+ * document says. The type a recursive schema's annotation named (`type NodeType`) goes as a
+ * type only the generator's declarations read. The type an earlier version named after a key
+ * that this one gives `Type` after it (`export type Error`, now `ErrorType`) is not listed: it
+ * cannot be told from the user's own, which their code may read, so it stays.
  */
 export function makeRetiredSchemaStatements(
   declarations: readonly SchemaDeclaration[],
   lib: SchemaLib,
 ) {
   const adapter = makeAdapter(lib)
-  return declarations.flatMap((declaration) => [
+  return declarations.map((declaration) =>
     adapter.renderTypeInfer(declaration.varName, declaration.varName),
-    ...(declaration.typeName === declaration.name
-      ? []
-      : [adapter.renderTypeInfer(declaration.varName, declaration.name)]),
-  ])
+  )
 }
