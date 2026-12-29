@@ -45,15 +45,15 @@ function makeContext(openapi: OpenAPI, config: WakuseiConfig) {
   }
 }
 
-/** The schema identifiers a module may reference, all imported from `from`. */
-function makeSchemaImports(
-  identifiers: ReadonlyMap<string, string>,
-  from: string,
-): readonly ImportEntry[] {
-  return [...identifiers.values()]
-    .map((identifier) => `${identifier}Schema`)
+/**
+ * The schemas a module may reference, all imported from `from`: each component and each form a
+ * request or a response reads one in (`PetRequestSchema`).
+ */
+function makeSchemaImports(openapi: OpenAPI, config: WakuseiConfig, from: string) {
+  return makeSchemas(openapi, config)
+    .map((declaration) => declaration.varName)
     .toSorted()
-    .map((name) => ({ name, from }))
+    .map((name): ImportEntry => ({ name, from }))
 }
 
 /** The declarations of every `components.schemas` entry, in dependency order. */
@@ -155,7 +155,7 @@ export function writeServer(openapi: OpenAPI, config: WakuseiConfig, layout: Lay
   const from = makeSchemasSpecifier(layout, dir)
   const imports = [
     ...makeLibraryImports(config.schema),
-    ...makeSchemaImports(context.identifiers, from),
+    ...makeSchemaImports(openapi, config, from),
   ]
   return writeHandlerFiles(
     dir,
@@ -187,7 +187,7 @@ export function writeContract(openapi: OpenAPI, config: WakuseiConfig, layout: L
       const from = makeSchemasSpecifier(layout, path.dirname(file))
       const code = withImports(contract, [
         ...libraryImports,
-        ...makeSchemaImports(context.identifiers, from),
+        ...makeSchemaImports(openapi, config, from),
       ])
       yield* emit(code, file)
     }

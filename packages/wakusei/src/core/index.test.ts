@@ -1106,6 +1106,56 @@ export const getRealTimeEvents = os.getRealTimeEvents.handler(async () => {})
 })
 
 describe('contract mode', () => {
+  it('imports the form of a component a request reads, which the schemas declare (#216)', async () => {
+    fs.writeFileSync(
+      'pets.yaml',
+      `openapi: 3.1.0
+info: { title: Pets, version: '1' }
+paths:
+  /pets:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Pet' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pet' }
+components:
+  schemas:
+    Pet:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, readOnly: true }
+        name: { type: string }
+`,
+    )
+    await generate({ input: 'pets.yaml', mode: 'contract', components: {} })
+    expect(read('src/contract.ts')).toBe(`import { oc } from '@orpc/contract'
+import { openapi } from '@orpc/openapi'
+import { PetRequestSchema, PetSchema } from './components'
+
+export const contract = {
+  postPets: oc
+    .meta(openapi({ method: 'POST', path: '/pets' }))
+    .input(PetRequestSchema)
+    .output(PetSchema),
+} as const
+`)
+    expect(read('src/components/index.ts').split('\n').slice(6, 11)).toStrictEqual([
+      'export const PetRequestSchema = z.object({',
+      '  id: z.string().meta({ readOnly: true }).exactOptional(),',
+      '  name: z.string(),',
+      '})',
+      '',
+    ])
+  })
+
   it('writes the contract with the schemas in it, and no handlers without template', async () => {
     await generate({ mode: 'contract' })
     expect(listFiles('src')).toStrictEqual(['contract.ts'])

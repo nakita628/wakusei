@@ -67,6 +67,11 @@ export type OperationInfo = {
    * range (`4XX`) name no status, and are none of them.
    */
   readonly errorResponses: readonly ErrorResponse[]
+  /**
+   * Whether it is an OpenAPI 3.1 webhook: a request the API sends, whose payload the API
+   * writes, so `readOnly` and `writeOnly` leave nothing out of it.
+   */
+  readonly isWebhook: boolean
 }
 
 /** `get` + `/posts/{postId}` → `getPostsPostId`. */
@@ -237,6 +242,7 @@ function makeOperationInfos(
   path: string,
   pathItem: PathItem,
   openapi: OpenAPI,
+  isWebhook: boolean,
 ): readonly OperationInfo[] {
   return HTTP_METHODS.flatMap((method) => {
     const operation = pathItem[method]
@@ -286,6 +292,7 @@ function makeOperationInfos(
         output: getJsonSchema(success?.ok === true ? success.value.content : undefined),
         successResponses: makeSuccessResponses(responses, openapi),
         errorResponses: makeErrorResponses(responses, openapi),
+        isWebhook,
       },
     ]
   })
@@ -464,8 +471,8 @@ export function makeUnresolvedHeaders(openapi: OpenAPI) {
 /** Every path operation, then every webhook (see {@link makePathItems}). */
 export function makeOperations(openapi: OpenAPI) {
   return makeUniqueNames(
-    makePathItems(openapi).flatMap(({ path, pathItem }) =>
-      makeOperationInfos(path, pathItem, openapi),
+    makePathItems(openapi).flatMap(({ path, source, pathItem }) =>
+      makeOperationInfos(path, pathItem, openapi, source.startsWith('webhooks.')),
     ),
   )
 }
