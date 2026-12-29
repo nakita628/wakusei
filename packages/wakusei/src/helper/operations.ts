@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import { Result } from 'effect'
 import type {
   Header,
@@ -465,6 +467,31 @@ export function makeUnresolvedHeaders(openapi: OpenAPI) {
             }),
       ),
     ),
+  )
+}
+
+/**
+ * Each request body without `application/json` whose JSON media types with parameters or in
+ * another case have schemas that differ, as `paths./items.post.requestBody: application/json;
+ * profile=small, application/json; profile=large`. oRPC reads each of them as JSON, and a
+ * procedure has one input validator: taking the first (see {@link getJsonSchema}) would check
+ * a request of another type against a schema that is not its own.
+ */
+export function makeConflictingJsonBodies(openapi: OpenAPI) {
+  return makePathItems(openapi).flatMap(({ source, pathItem }) =>
+    HTTP_METHODS.flatMap((method) => {
+      const raw = pathItem[method]?.requestBody
+      const resolved = raw === undefined ? undefined : resolveRequestBody(raw, openapi)
+      const content = resolved?.ok === true ? resolved.value.content : undefined
+      if (content === undefined || 'application/json' in content) return []
+      const types = Object.keys(content).filter((mediaType) =>
+        isMediaType(mediaType, ['application/json']),
+      )
+      const [first, ...rest] = types.map((mediaType) => schemaOf(content, mediaType))
+      return rest.every((schema) => isDeepStrictEqual(schema, first))
+        ? []
+        : [`${source}.${method}.requestBody: ${types.join(', ')}`]
+    }),
   )
 }
 
