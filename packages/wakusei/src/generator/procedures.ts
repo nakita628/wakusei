@@ -274,7 +274,8 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  * component (see {@link isJoinable}), and parameters the compact input would lose (see
  * {@link isLostInCompact}) keep the request in its parts instead, which is oRPC's `detailed`
  * input structure: `{params:{…},query:{…},body:…}`, each part present when the operation has
- * it, and `body` required when the request body is.
+ * it, and `body` required when the request body is. An optional body that requires a key does
+ * too, and one that is the whole input may be absent.
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const library = getLibrary(context.lib)
@@ -312,15 +313,24 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
     requestBody?.isForm === true
       ? makeTextExpression(schema, context, 'query', {}, direction)
       : makeSchemaExpression(schema, context, direction)
+  const isBodyRequired = operation.requestBody?.required === true
   if (body !== undefined && parameterFields.length === 0) {
-    return { code: `.input(${expressionOf(body)})`, isDetailed: false }
+    const expression = expressionOf(body)
+    return {
+      code: `.input(${isBodyRequired ? expression : library.optional(expression)})`,
+      isDetailed: false,
+    }
   }
   const component = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
   // The body and its component as a request reads them: a `readOnly` property not required.
   const read = body === undefined ? undefined : directed(body, direction, context)
   const resolved = component === undefined ? undefined : directed(component, direction, context)
+  // A `required` beside a `$ref` requires keys of its component too.
+  const required = new Set([...(resolved?.required ?? []), ...(read?.required ?? [])])
   if (
     (read !== undefined && !isJoinable(read, resolved)) ||
+    // Joined, the keys an optional body requires would be required on a call without it.
+    (body !== undefined && !isBodyRequired && required.size > 0) ||
     isLostInCompact(operation.method, parameterFields, Object.keys(resolved?.properties ?? {})) ||
     // The headers are in the detailed input only.
     parameterFields.some((field) => field.location === 'header')
@@ -344,14 +354,10 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
           ]
     })
     const bodyField =
-      body === undefined
-        ? []
-        : [library.field('body', expressionOf(body), operation.requestBody?.required === true)]
+      body === undefined ? [] : [library.field('body', expressionOf(body), isBodyRequired)]
     return { code: `.input(${library.object([...parts, ...bodyField])})`, isDetailed: true }
   }
-  // A `required` beside a `$ref` requires keys of its component too. Each property is read for
-  // a request as its own schema, as the component reads it there.
-  const required = new Set([...(resolved?.required ?? []), ...(read?.required ?? [])])
+  // Each property is read for a request as its own schema, as the component reads it there.
   const bodyFields = Object.entries(component?.properties ?? {}).map(([key, property]) => ({
     key,
     code: library.field(key, expressionOf(property), required.has(key)),

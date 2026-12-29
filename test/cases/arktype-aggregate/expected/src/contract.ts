@@ -394,5 +394,7 @@ export const contract = {
     .output(type({ email: 'string', weekly: 'boolean' }))
     .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
-  postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
+  postPostPublished: oc
+    .meta(openapi({ method: 'POST', path: '/postPublished' }))
+    .input(PostSchema.or('undefined')),
 } as const
