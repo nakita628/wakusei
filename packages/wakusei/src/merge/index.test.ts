@@ -1099,6 +1099,33 @@ describe('mergeProcedureFile with retired statements', () => {
   })
 })
 
+describe('mergeProcedureFile of a module that owns its declarations', () => {
+  const generated =
+    "import * as z from 'zod'\n\nexport const PetSchema=z.object({name:z.string()})\n\nexport type Pet=z.infer<typeof PetSchema>\n\nexport const getPets=os.getPets.output(PetSchema).handler(async()=>{})\n"
+  const merge = (types: string) =>
+    mergeProcedureFile(
+      `import * as z from 'zod'\n\nexport const PetSchema = z.object({ name: z.string() })\n\n${types}\n\nexport const getPets = os.getPets.output(PetSchema).handler(async () => {})\n`,
+      generated,
+      new Set(),
+      [],
+      true,
+    )
+
+  it('writes again a type declared as the generator declares it', () => {
+    expect(merge('export type Pet = { name: string }')).toStrictEqual({
+      code: generated,
+      conflicts: [],
+    })
+  })
+
+  it.each([
+    ['an interface', 'interface Pet {\n  name: string\n}'],
+    ['a type it does not export', 'type Pet = { name: string }'],
+  ])('names a conflict for %s of the user under the name of its type', (_, types) => {
+    expect(merge(types).conflicts).toStrictEqual(['Pet'])
+  })
+})
+
 describe('exportedNames', () => {
   it('reads the values a module exports, declared, listed or re-exported', () => {
     expect(

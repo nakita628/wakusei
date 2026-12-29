@@ -19,3 +19,11 @@ export function emit(code: string, output: string) {
     yield* writeFile(output, formatted)
   })
 }
+
+/** Each of `codes` formatted as `emit` would write it, as the `WriteOptions` of the run ask. */
+export function formatAsWritten(codes: readonly string[]) {
+  return Effect.gen(function* () {
+    const write = yield* WriteOptions
+    return yield* Effect.forEach(codes, (code) => fmt(code, write.format))
+  })
+}

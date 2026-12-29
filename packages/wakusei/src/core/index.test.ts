@@ -2371,6 +2371,66 @@ export const postPets = os
       expect(read('src/api.ts')).toBe(edited)
     })
 
+    it('drops the types an earlier version wrote beside a recursive schema, and keeps the handler', async () => {
+      fs.writeFileSync(
+        'nodes.yaml',
+        `openapi: 3.1.0
+info: { title: Nodes, version: '1' }
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+components:
+  schemas:
+    Node: { type: object, properties: { children: { type: array, items: { $ref: '#/components/schemas/Node' } } } }
+`,
+      )
+      const handler = '.handler(async () => {\n    return { children: [] }\n  })'
+      // As wakusei wrote it with oas-truth 0.24, before the types were named after their keys.
+      fs.mkdirSync('src', { recursive: true })
+      fs.writeFileSync(
+        'src/api.ts',
+        `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+type NodeType = { children?: NodeType[] }
+
+export const NodeSchema: z.ZodType<NodeType> = z.object({
+  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
+})
+
+export type NodeSchema = z.infer<typeof NodeSchema>
+
+export const getNodes = os
+  .meta(openapi({ method: 'GET', path: '/nodes' }))
+  .output(NodeSchema)
+  ${handler}
+`,
+      )
+      await generate({ input: 'nodes.yaml', output: 'src/api.ts' })
+      expect(read('src/api.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export type Node = { children?: Node[] }
+
+export const NodeSchema: z.ZodType<Node> = z.object({
+  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
+})
+
+export const getNodes = os
+  .meta(openapi({ method: 'GET', path: '/nodes' }))
+  .output(NodeSchema)
+  ${handler}
+`)
+    })
+
     it('writes a contract again as the document has it', async () => {
       fs.writeFileSync('pets.yaml', PETS)
       await generate({ ...single, mode: 'contract' })

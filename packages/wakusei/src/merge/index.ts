@@ -646,6 +646,20 @@ function namesOf(statement: Program['body'][number]): readonly string[] {
   )
 }
 
+/** How a top-level statement declares its names: `export type`, `const`, `interface`, … */
+function shapeOf(statement: Program['body'][number]) {
+  const isExported = statement.type === 'ExportNamedDeclaration'
+  const node = isExported ? statement.declaration : statement
+  const kind = node?.type === 'VariableDeclaration' ? node.kind : (node?.type ?? statement.type)
+  return isExported ? `export ${kind}` : kind
+}
+
+/** Whether `statement` declares a type (`type T = …`, `interface I {}`). */
+function isTypeDeclaration(statement: Program['body'][number]) {
+  const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+  return node?.type === 'TSTypeAliasDeclaration' || node?.type === 'TSInterfaceDeclaration'
+}
+
 /**
  * The text of the top-level statement at `index`, with its comments: those on the lines
  * above it, up to the statement before, and one after it on its own line.
@@ -697,8 +711,10 @@ function statementText(code: string, statements: Program['body'], index: number)
  * procedures is written again, read by a procedure or not, in place of the statement of the
  * existing file that declares one of its names (a schema as an earlier run wrote it, which
  * the document has changed since). The user's code cannot win such a name: one an import of
- * theirs binds is in `conflicts` too. A declaration the generator no longer writes (a schema
- * the document dropped) cannot be told from a helper, and stays.
+ * theirs binds is in `conflicts` too, and so is one a type of theirs declares otherwise than
+ * the generator does (`interface Pet` beside the generator's `export type Pet`), which no run
+ * wrote. A declaration the generator no longer writes (a schema the document dropped) cannot
+ * be told from a helper, and stays, unless `retired` names it as an earlier run wrote it.
  *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
@@ -754,6 +770,20 @@ export function mergeProcedureFile(
     ...retired.map(keyOf),
   ])
   const ownedNames = new Set(ownsDeclarations ? preamble.flatMap(namesOf) : [])
+  // The types the generator declares, and how (`export type Pet`, `type PetInput`). A type of
+  // the existing file under one of those names, declared otherwise (`interface Pet`, a `type
+  // Pet` that is not exported), is none an earlier run wrote: it is the user's, and its name
+  // is a conflict. Any other statement that declares a name of the generator's is replaced.
+  const ownedTypes = preamble
+    .filter((statement) => ownsDeclarations && isTypeDeclaration(statement))
+    .flatMap((statement) => namesOf(statement).map((name) => ({ name, shape: shapeOf(statement) })))
+  const isUsersType = (statement: Program['body'][number]) =>
+    isTypeDeclaration(statement) &&
+    namesOf(statement).some(
+      (name) =>
+        ownedTypes.some((owned) => owned.name === name) &&
+        !ownedTypes.some((owned) => owned.name === name && owned.shape === shapeOf(statement)),
+    )
   const matched = new Set([...matches.values()].map((procedure) => procedure.statement))
   // A procedure of the existing file: one the document still has, or a chain that ends in
   // a handler, of a procedure it no longer has. Either is the generator's to write.
@@ -772,7 +802,7 @@ export function mergeProcedureFile(
       statement.type === 'ImportDeclaration' ||
       isProcedure(statement) ||
       preambleKeys.has(statementKey(existingFile, statement)) ||
-      namesOf(statement).some((name) => ownedNames.has(name))
+      (namesOf(statement).some((name) => ownedNames.has(name)) && !isUsersType(statement))
     ) {
       return []
     }
@@ -801,7 +831,9 @@ export function mergeProcedureFile(
     ...importsOf(existingFile)
       .filter((decl) => !isOwnedModule(decl.source.value, owned))
       .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
-    ...kept.flatMap((entry) => declaredNames(entry.statement)),
+    ...kept.flatMap((entry) =>
+      isUsersType(entry.statement) ? namesOf(entry.statement) : declaredNames(entry.statement),
+    ),
   ])
   const conflicts = [
     ...generatedProcedures.map((procedure) => procedure.name),

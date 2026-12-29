@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 import { makeSchemaIdentifiers } from 'oas-truth'
 
-import { emit } from '../emit/index.js'
+import { emit, formatAsWritten } from '../emit/index.js'
 import { readFile, unlink } from '../file/index.js'
 import {
   IMPLEMENTER,
@@ -13,7 +13,7 @@ import {
   makeImplementerModule,
   makeServerProcedures,
 } from '../generator/procedures.js'
-import { makeSchemaDeclarations } from '../generator/schemas.js'
+import { makeRetiredSchemaStatements, makeSchemaDeclarations } from '../generator/schemas.js'
 import type { ImportEntry } from '../helper/imports.js'
 import { withImports } from '../helper/imports.js'
 import { makeLibraryImports } from '../helper/library.js'
@@ -56,11 +56,16 @@ function makeSchemaImports(
     .map((name) => ({ name, from }))
 }
 
-/** The declaration of every `components.schemas` entry, in dependency order. */
-function makeSchemaCodes(openapi: OpenAPI, config: WakuseiConfig) {
+/** The declarations of every `components.schemas` entry, in dependency order. */
+function makeSchemas(openapi: OpenAPI, config: WakuseiConfig) {
   return makeSchemaDeclarations(openapi.components?.schemas ?? {}, config.schema, {
     exportTypes: schemasExportTypes(config),
-  }).map((declaration) => declaration.code)
+  })
+}
+
+/** The declaration of every `components.schemas` entry, in dependency order. */
+function makeSchemaCodes(openapi: OpenAPI, config: WakuseiConfig) {
+  return makeSchemas(openapi, config).map((declaration) => declaration.code)
 }
 
 /**
@@ -267,15 +272,17 @@ export function writeTemplate(
  * the procedures (server) in one module. A contract is the generator's alone, and is written
  * again on every run. The procedures of a server hold the user's handlers: they are merged
  * with the file that is there (`mergeProcedureFile`), whose schemas are written again as the
- * document has them. A procedure or a schema whose name the code of the file binds otherwise
- * stops the run before it writes the file.
+ * document has them, without the statements an earlier version wrote beside them and this one
+ * writes no more (`makeRetiredSchemaStatements`). A procedure or a schema whose name the code
+ * of the file binds otherwise stops the run before it writes the file.
  */
 export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: string) {
   return Effect.gen(function* () {
     const context = makeContext(openapi, config)
     const operations = makeOperations(openapi)
+    const schemas = makeSchemas(openapi, config)
     const parts = [
-      ...makeSchemaCodes(openapi, config),
+      ...schemas.map((declaration) => declaration.code),
       config.mode === 'server'
         ? makeServerProcedures(operations, context)
         : makeContract(operations, context),
@@ -283,10 +290,15 @@ export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: s
     if (parts.length === 0) return
     const code = withImports(parts.join('\n\n'), makeLibraryImports(config.schema))
     const existing = config.mode === 'server' ? yield* readFile(file) : null
+    // The file holds them as it was written: formatted.
+    const retired =
+      existing === null
+        ? []
+        : yield* formatAsWritten(makeRetiredSchemaStatements(schemas, config.schema))
     const merged =
       existing === null
         ? { code, conflicts: [] }
-        : mergeProcedureFile(existing, code, new Set(), [], true)
+        : mergeProcedureFile(existing, code, new Set(), retired, true)
     if (merged.conflicts.length > 0) {
       yield* new HandlerMergeError({
         message: `cannot write a procedure or a schema under a name ${file} already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n${merged.conflicts.map((name) => `  ${name}`).join('\n')}`,
