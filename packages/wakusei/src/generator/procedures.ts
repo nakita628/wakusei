@@ -40,8 +40,16 @@ function makeStubHandler(operation: OperationInfo, context: ProcedureContext) {
  * reads otherwise is named by its form for the direction (`PetRequest`), which the schemas
  * declare beside it (`PetRequestSchema`).
  */
-function directed(schema: Schema, direction: Direction, context: ProcedureContext) {
-  return directionSchema(schema, direction, context.schemas)
+function directed(schema: Schema, direction: Direction | undefined, context: ProcedureContext) {
+  return direction === undefined ? schema : directionSchema(schema, direction, context.schemas)
+}
+
+/**
+ * The direction `operation` sends its input or its output in: none for a webhook, whose
+ * payload the API writes, so the document's schemas hold as they are.
+ */
+function directionOf(operation: OperationInfo, direction: Direction) {
+  return operation.isWebhook ? undefined : direction
 }
 
 /** The slot of a JSON value sent with `direction`, which reads its schemas for that direction. */
@@ -76,7 +84,11 @@ function makeExpression(
  * reads it (see {@link directed}). A `$ref` with a keyword beside it that checks a value
  * (`required: [name]`) checks that too.
  */
-function makeSchemaExpression(schema: Schema, context: ProcedureContext, direction: Direction) {
+function makeSchemaExpression(
+  schema: Schema,
+  context: ProcedureContext,
+  direction: Direction | undefined,
+) {
   const read = directed(schema, direction, context)
   const declared =
     read.$ref !== undefined && isBareReference(read)
@@ -98,8 +110,8 @@ function makeTextExpression(
   schema: Schema,
   context: ProcedureContext,
   paramIn: ParamIn,
-  style: ReturnType<typeof makeParameterOptions> = {},
-  direction: Direction = 'request',
+  style: ReturnType<typeof makeParameterOptions>,
+  direction: Direction | undefined,
 ) {
   const { toExpression } = makeAdapter(context.lib)
   const inlined = inlineReferences(
@@ -264,6 +276,7 @@ function dedupeFields(fields: readonly { readonly key: string; readonly code: st
  */
 function makeInput(operation: OperationInfo, context: ProcedureContext) {
   const library = getLibrary(context.lib)
+  const direction = directionOf(operation, 'request')
   // Path parameters come first, as the path reads; a path parameter is always required. A
   // header is named in lower case, as oRPC reads the headers.
   const parameterFields = (['path', 'query', 'header'] as const).flatMap((location) =>
@@ -283,6 +296,7 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
               context,
               location,
               makeParameterOptions(parameter),
+              direction,
             ),
             isRequired,
           ),
@@ -294,15 +308,15 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
   // The values of a form are read as query parameters are; a `format: binary` one is a file.
   const expressionOf = (schema: Schema) =>
     requestBody?.isForm === true
-      ? makeTextExpression(schema, context, 'query')
-      : makeSchemaExpression(schema, context, 'request')
+      ? makeTextExpression(schema, context, 'query', {}, direction)
+      : makeSchemaExpression(schema, context, direction)
   if (body !== undefined && parameterFields.length === 0) {
     return { code: `.input(${expressionOf(body)})`, isDetailed: false }
   }
   const component = body?.$ref === undefined ? body : context.schemas?.[schemaRefToName(body.$ref)]
   // The body and its component as a request reads them: a `readOnly` property not required.
-  const read = body === undefined ? undefined : directed(body, 'request', context)
-  const resolved = component === undefined ? undefined : directed(component, 'request', context)
+  const read = body === undefined ? undefined : directed(body, direction, context)
+  const resolved = component === undefined ? undefined : directed(component, direction, context)
   if (
     (read !== undefined && !isJoinable(read, resolved)) ||
     isLostInCompact(operation.method, parameterFields, Object.keys(resolved?.properties ?? {})) ||
@@ -371,10 +385,11 @@ function makeOutput(operation: OperationInfo, context: ProcedureContext) {
   if (!isDetailedOutput(operation)) {
     return operation.output === undefined
       ? ''
-      : `.output(${makeSchemaExpression(operation.output, context, 'response')})`
+      : `.output(${makeSchemaExpression(operation.output, context, directionOf(operation, 'response'))})`
   }
   const adapter = makeAdapter(context.lib)
   const library = getLibrary(context.lib)
+  const direction = directionOf(operation, 'response')
   const members = operation.successResponses.map((response) => {
     const status = adapter.toExpression({
       const: response.status,
@@ -388,7 +403,7 @@ function makeOutput(operation: OperationInfo, context: ProcedureContext) {
           context,
           'header',
           makeParameterOptions(header),
-          'response',
+          direction,
         ),
         header.required === true,
       ),
@@ -400,7 +415,7 @@ function makeOutput(operation: OperationInfo, context: ProcedureContext) {
         : []),
       ...(response.body === undefined
         ? []
-        : [library.field('body', makeSchemaExpression(response.body, context, 'response'), true)]),
+        : [library.field('body', makeSchemaExpression(response.body, context, direction), true)]),
     ])
   })
   return `.output(${library.union(members)})`
@@ -422,7 +437,9 @@ function makeErrors(operation: OperationInfo, context: ProcedureContext) {
         : [`message:${JSON.stringify(response.description)}`]),
       ...(response.body === undefined
         ? []
-        : [`data:${makeSchemaExpression(response.body, context, 'response')}`]),
+        : [
+            `data:${makeSchemaExpression(response.body, context, directionOf(operation, 'response'))}`,
+          ]),
     ]
     return [`${code}:{${fields.join(',')}}`]
   })

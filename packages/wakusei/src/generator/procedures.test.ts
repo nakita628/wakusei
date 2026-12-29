@@ -807,6 +807,31 @@ describe('a required property marked readOnly or writeOnly', () => {
     )
   })
 
+  it('reads the payload of a webhook as it is, which the API writes', () => {
+    const webhooks = makeOperations({
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      webhooks: {
+        petCreated: {
+          post: {
+            requestBody: { required: true, content: json(REF) },
+            responses: { '200': { description: 'OK', content: json(REF) } },
+          },
+        },
+      },
+      components: { schemas: { Pet: PET } },
+    } as never)
+    expect(
+      makeContract(webhooks, {
+        ...context,
+        schemas: { Pet: PET } as never,
+        identifiers: makeSchemaIdentifiers({ Pet: PET }),
+      }),
+    ).toBe(
+      'export const contract={postPetCreated:oc.meta(openapi({method:"POST",path:"/petCreated"})).input(PetSchema).output(PetSchema)} as const',
+    )
+  })
+
   it('leaves a readOnly property out of the fields a body joins parameters with', () => {
     expect(
       makeContractOf(
