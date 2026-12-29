@@ -1,8 +1,8 @@
 import { ORPCError } from '@orpc/server'
 
-import type { TodoSchema } from './contract'
+import type { Todo } from './contract'
 
-export const todos = new Map<string, TodoSchema>()
+export const todos = new Map<string, Todo>()
 
 export function getTodo(id: string) {
   const todo = todos.get(id)

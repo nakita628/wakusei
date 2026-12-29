@@ -2,9 +2,9 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import * as v from 'valibot'
 
-type PetType = { id: number; name: string; children?: PetType[] | undefined }
+export type Pet = { id: number; name: string; children?: Pet[] | undefined }
 
-export const PetSchema: v.GenericSchema<PetType> = v.object({
+export const PetSchema: v.GenericSchema<Pet> = v.object({
   id: v.pipe(
     v.number(),
     v.integer(),
@@ -16,11 +16,9 @@ export const PetSchema: v.GenericSchema<PetType> = v.object({
   children: v.exactOptional(v.array(v.lazy(() => PetSchema))),
 })
 
-export type PetSchema = v.InferOutput<typeof PetSchema>
-
 export const NotFoundSchema = v.object({ message: v.string() })
 
-export type NotFoundSchema = v.InferOutput<typeof NotFoundSchema>
+export type NotFound = v.InferOutput<typeof NotFoundSchema>
 
 export const contract = {
   getPets: oc

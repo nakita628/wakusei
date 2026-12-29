@@ -4,17 +4,17 @@ import * as z from 'zod'
 
 export const PostStatusSchema = z.enum(['draft', 'published'])
 
-export type PostStatusSchema = z.infer<typeof PostStatusSchema>
+export type PostStatus = z.infer<typeof PostStatusSchema>
 
-type PostType = {
+export type Post = {
   id: number
   title: string
   status: z.infer<typeof PostStatusSchema>
-  replies?: PostType[]
+  replies?: Post[]
   author?: z.infer<typeof AuthorSchema>
 }
 
-export const PostSchema: z.ZodType<PostType> = z.object({
+export const PostSchema: z.ZodType<Post> = z.object({
   id: z.int().min(1),
   title: z.string().min(1),
   status: PostStatusSchema,
@@ -22,60 +22,54 @@ export const PostSchema: z.ZodType<PostType> = z.object({
   author: z.lazy(() => AuthorSchema).exactOptional(),
 })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Author = { name?: string; posts?: z.infer<typeof PostSchema>[] }
 
-type AuthorType = { name?: string; posts?: z.infer<typeof PostSchema>[] }
-
-export const AuthorSchema: z.ZodType<AuthorType> = z.object({
+export const AuthorSchema: z.ZodType<Author> = z.object({
   name: z.string().exactOptional(),
   posts: z.array(z.lazy(() => PostSchema)).exactOptional(),
 })
 
-export type AuthorSchema = z.infer<typeof AuthorSchema>
+export type Node = { children?: Node[] }
 
-type NodeType = { children?: NodeType[] }
-
-export const NodeSchema: z.ZodType<NodeType> = z.object({
+export const NodeSchema: z.ZodType<Node> = z.object({
   children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
 })
 
-export type NodeSchema = z.infer<typeof NodeSchema>
-
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 
 export const UpdatePostSchema = z.object({ title: z.string().exactOptional() })
 
-export type UpdatePostSchema = z.infer<typeof UpdatePostSchema>
+export type UpdatePost = z.infer<typeof UpdatePostSchema>
 
 export const UserSchema = z.object({ login: z.string().exactOptional() })
 
-export type UserSchema = z.infer<typeof UserSchema>
+export type User = z.infer<typeof UserSchema>
 
 export const User2Schema = z.object({ id: z.string() })
 
-export type User2Schema = z.infer<typeof User2Schema>
+export type User2 = z.infer<typeof User2Schema>
 
 export const ErrorSchema = z.object({ message: z.string() })
 
-export type ErrorSchema = z.infer<typeof ErrorSchema>
+export type Error = z.infer<typeof ErrorSchema>
 
 export const LikesSchema = z.object({ count: z.int().min(0) })
 
-export type LikesSchema = z.infer<typeof LikesSchema>
+export type Likes = z.infer<typeof LikesSchema>
 
 export const CountSchema = z.int().min(1)
 
-export type CountSchema = z.infer<typeof CountSchema>
+export type Count = z.infer<typeof CountSchema>
 
 export const FlagSchema = z.boolean()
 
-export type FlagSchema = z.infer<typeof FlagSchema>
+export type Flag = z.infer<typeof FlagSchema>
 
 export const RevisionSchema = z.intersection(CreatePostSchema, z.object({ reason: z.string() }))
 
-export type RevisionSchema = z.infer<typeof RevisionSchema>
+export type Revision = z.infer<typeof RevisionSchema>
 
 export const contract = {
   getPosts: oc
@@ -203,7 +197,19 @@ export const contract = {
             title: z.string().min(1).exactOptional(),
             status: PostStatusSchema.exactOptional(),
           })
-          .refine((val) => globalThis.Object.keys(val).length >= 1),
+          .check((ctx) => {
+            const val = ctx.value
+            if (!(globalThis.Object.keys(val).length >= 1)) {
+              ctx.issues.push({
+                code: 'too_small',
+                origin: 'object',
+                minimum: 1,
+                inclusive: true,
+                input: val,
+                continue: true,
+              })
+            }
+          }),
       }),
     )
     .output(PostSchema),
@@ -412,16 +418,19 @@ export const contract = {
         profile: z
           .intersection(
             UserSchema,
-            z.any().refine(
-              (val) =>
-                typeof val !== 'object' ||
-                val === null ||
-                globalThis.Array.isArray(val) ||
-                z
-                  .looseObject({})
-                  .refine((val) => ['login'].every((key) => globalThis.Object.hasOwn(val, key)))
-                  .safeParse(val).success,
-            ),
+            z.any().check((ctx) => {
+              const val = ctx.value
+              if (typeof val !== 'object' || val === null || globalThis.Array.isArray(val)) return
+              const result = z
+                .looseObject({})
+                .refine((val) => ['login'].every((key) => globalThis.Object.hasOwn(val, key)))
+                .safeParse(val)
+              if (!result.success) {
+                for (const issue of result.error.issues) {
+                  ctx.issues.push({ ...issue, input: ctx.value, continue: true })
+                }
+              }
+            }),
           )
           .exactOptional(),
       }),

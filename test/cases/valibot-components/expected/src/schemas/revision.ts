@@ -3,4 +3,4 @@ import { CreatePostSchema } from './createPost'
 
 export const RevisionSchema = v.intersect([CreatePostSchema, v.object({ reason: v.string() })])
 
-export type RevisionSchema = v.InferOutput<typeof RevisionSchema>
+export type Revision = v.InferOutput<typeof RevisionSchema>

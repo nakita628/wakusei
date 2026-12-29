@@ -3,4 +3,4 @@ import { CreatePostSchema } from './createPost'
 
 export const RevisionSchema = z.intersection(CreatePostSchema, z.object({ reason: z.string() }))
 
-export type RevisionSchema = z.infer<typeof RevisionSchema>
+export type Revision = z.infer<typeof RevisionSchema>

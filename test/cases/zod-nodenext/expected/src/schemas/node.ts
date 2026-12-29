@@ -1,9 +1,7 @@
 import * as z from 'zod'
 
-type NodeType = { children?: NodeType[] }
+export type Node = { children?: Node[] }
 
-export const NodeSchema: z.ZodType<NodeType> = z.object({
+export const NodeSchema: z.ZodType<Node> = z.object({
   children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
 })
-
-export type NodeSchema = z.infer<typeof NodeSchema>

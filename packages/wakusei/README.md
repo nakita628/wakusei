@@ -68,7 +68,7 @@ import * as z from 'zod'
 
 export const MessageSchema = z.object({ message: z.string() })
 
-export type MessageSchema = z.infer<typeof MessageSchema>
+export type Message = z.infer<typeof MessageSchema>
 
 export const contract = {
   getOrpc: oc
@@ -84,7 +84,7 @@ export const contract = {
 } as const
 ```
 
-Each procedure is written inline in the router, which ends with `as const`.
+Each procedure is written inline in the router, which ends with `as const`. A schema of `components.schemas` is declared as `<Key>Schema`, and the type it infers is exported under its key: `Message` beside `MessageSchema`.
 
 ### Server Mode
 
@@ -100,7 +100,7 @@ import * as z from 'zod'
 
 export const MessageSchema = z.object({ message: z.string() })
 
-export type MessageSchema = z.infer<typeof MessageSchema>
+export type Message = z.infer<typeof MessageSchema>
 ```
 
 ```ts
@@ -592,7 +592,8 @@ export default defineConfig({
   // Export options (OpenAPI Components Object). A flagged kind is generated;
   // without components.output each one gets its own file. Rejected, but for
   // exportSchemas and exportSchemasTypes, when output is a .ts file. *Types adds
-  // export type next to each schema, parameter, header or media type.
+  // export type next to each schema, parameter, header or media type, named after
+  // its key: `export type Pet` beside `PetSchema`, `LimitParams` beside `LimitParamsSchema`.
   exportSchemas: true, // schema constants stay export const (handlers import them)
   exportSchemasTypes: true, // export type for each schema (default true)
   exportResponses: true, // generate components.responses
