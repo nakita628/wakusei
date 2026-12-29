@@ -45,8 +45,10 @@ function directed(schema: Schema, direction: Direction | undefined, context: Pro
 }
 
 /**
- * The direction `operation` sends its input or its output in: none for a webhook, whose
- * payload the API writes, so the document's schemas hold as they are.
+ * The direction `operation` sends its input or its output in: none for a webhook. The API
+ * sends its payload and the receiver the reply, the other way round from an operation, so
+ * neither `readOnly` nor `writeOnly` leaves a property out of them: the document's schemas
+ * hold as they are, as they did before the directions were read.
  */
 function directionOf(operation: OperationInfo, direction: Direction) {
   return operation.isWebhook ? undefined : direction
