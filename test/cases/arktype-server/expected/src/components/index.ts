@@ -109,7 +109,7 @@ export type User2 = typeof User2Schema.infer
 
 export const ErrorSchema = type({ message: 'string' })
 
-export type Error = typeof ErrorSchema.infer
+export type ErrorType = typeof ErrorSchema.infer
 
 export const LikesSchema = type({ count: 'number.integer >= 0' })
 

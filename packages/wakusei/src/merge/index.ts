@@ -832,25 +832,33 @@ export function mergeProcedureFile(
       shapeOf(statement) === shapeOf(declaration)
     )
   }
+  // Whether a value of the generator's in the existing file, other than `statement`, reads
+  // `name` (`NodeSchema: z.ZodType<Node>`).
+  const isReadByGeneratorsValue = (statement: Program['body'][number], name: string) =>
+    body.some(
+      (other) =>
+        other !== statement &&
+        spacedNamesOf(other).some(
+          (each) => ownedBindings.has(each) && isGeneratorsValue(other, each),
+        ) &&
+        identifiersIn(other).has(name),
+    )
   // A type of the generator's is the one it writes (`export type Pet=z.infer<typeof
   // PetSchema>`), or one a value of the generator's in the existing file reads (`type Node`
-  // of `NodeSchema: z.ZodType<Node>`), the document changed since or not. Any other type of
-  // that name is the user's: one an earlier version wrote was named otherwise.
+  // of `NodeSchema: z.ZodType<Node>`), the document changed since or not. A private type alias
+  // such a value reads is one an earlier version wrote for a recursive schema (`type ErrorType`
+  // of `ErrorSchema: z.ZodType<ErrorType>`), whose name the type it exports now takes. Any other
+  // type of that name is the user's: one an earlier version wrote was named otherwise.
   const isGeneratorsType = (statement: Program['body'][number], binding: string) => {
     const declaration = ownedBindings.get(binding)
+    if (!binding.startsWith('type:') || declaration === undefined) return false
+    if (statement.type === 'TSTypeAliasDeclaration') {
+      return isReadByGeneratorsValue(statement, nameOfBinding(binding))
+    }
     return (
-      binding.startsWith('type:') &&
-      declaration !== undefined &&
       shapeOf(statement) === shapeOf(declaration) &&
       (statementKey(existingFile, statement) === statementKey(generatedFile, declaration) ||
-        body.some(
-          (other) =>
-            other !== statement &&
-            spacedNamesOf(other).some(
-              (each) => ownedBindings.has(each) && isGeneratorsValue(other, each),
-            ) &&
-            identifiersIn(other).has(nameOfBinding(binding)),
-        ))
+        isReadByGeneratorsValue(statement, nameOfBinding(binding)))
     )
   }
   // A statement that declares a name of the generator's is the generator's when it declares

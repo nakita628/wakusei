@@ -750,7 +750,7 @@ describe('a keyword beside an allOf, without a type of its own', () => {
       },
     )
     expect(makeContract(ops, ctx)).toBe(
-      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,successDescription:"ok"})).input(z.object({count:z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}))}))} as const`,
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,successDescription:"ok"})).input(z.object({count:z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}) as z.ZodType<unknown>)}))} as const`,
     )
   })
 })
@@ -857,7 +857,7 @@ describe('a required property marked readOnly or writeOnly', () => {
 describe('a $ref with keywords beside it', () => {
   const PET = { type: 'object', properties: { name: { type: ['string', 'null'] } } }
   const REQUIRED_NAME =
-    'z.intersection(PetSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}))'
+    'z.intersection(PetSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}) as z.ZodType<unknown>)'
 
   it('checks a keyword beside the $ref in the body and the output, in both modes', () => {
     const schema = { $ref: '#/components/schemas/Pet', required: ['name'] }
@@ -1168,7 +1168,7 @@ describe('an object body whose properties are checked together, next to paramete
   it('keeps the request in its parts for a oneOf of its keys, in both modes', () => {
     const { operations: ops, context: ctx } = makeColliding({}, operation(NAME_OR_CODE))
     const body =
-      'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}),z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}})]))'
+      'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}),z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}})]) as z.ZodType<unknown>)'
     const input = `.input(z.object({params:z.object({id:z.string()}),body:${body}}))`
     expect(makeServerProcedures(ops, ctx)).toBe(
       `export const postPetsId=os.${ROUTE}${input}.handler(async({input})=>{})`,
@@ -1252,7 +1252,7 @@ describe('an object body that requires a key it has no property for, next to par
       'a required beside a $ref',
       { $ref: '#/components/schemas/Edit', required: ['payload'] },
       { type: 'object', properties: NOTE },
-      'z.intersection(EditSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["payload"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}))',
+      'z.intersection(EditSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["payload"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}) as z.ZodType<unknown>)',
     ],
   ])('keeps the request in its parts for %s', (_, schema, component, body) => {
     const { operations: ops, context: ctx } = makeColliding({ Edit: component }, operation(schema))
@@ -1923,5 +1923,29 @@ describe('makeContractImplementations', () => {
 describe('makeImplementerModule', () => {
   it('exports the implementer of the contract alone', () => {
     expect(makeImplementerModule()).toBe('export const os=implement(contract)')
+  })
+})
+
+describe('a keyword beside an anyOf or a oneOf, in a value that arrives as text', () => {
+  const READ_COUNT = {
+    zod: "z.union([z.preprocess((val)=>typeof val==='string'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int().min(1))]).check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}})",
+    valibot:
+      "v.pipe(v.union([v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:'integer',minimum:1}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger(),v.minValue(1))]),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input <= 5)))",
+    arktype:
+      'type("unknown").pipe((data, ctx) => { for (const branch of [type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") }).to("number.integer >= 1")]) { const out = branch(data); if (!(out instanceof type.errors)) return out } return ctx.error("one of the members") }).narrow((data: unknown) => (typeof data !== \'number\' && typeof data !== \'bigint\' || data <= 5))',
+  } as const
+  it.each(
+    (['query', 'header', 'path'] as const).flatMap((location) =>
+      (['anyOf', 'oneOf'] as const).flatMap((union) =>
+        (['zod', 'valibot', 'arktype'] as const).map((lib) => [lib, union, location] as const),
+      ),
+    ),
+  )('%s: checks the keyword beside a %s in a %s parameter (#214)', (lib, union, location) => {
+    const schema = { [union]: [{ type: 'integer', minimum: 1 }], maximum: 5 }
+    const contract = makeContract(makePets(location, schema), { ...context, lib })
+    const suffix = location === 'header' ? '})}))} as const' : '}))} as const'
+    expect(contract.slice(contract.indexOf('count:') + 'count:'.length, -suffix.length)).toBe(
+      READ_COUNT[lib],
+    )
   })
 })

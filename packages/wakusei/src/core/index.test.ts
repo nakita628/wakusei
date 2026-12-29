@@ -2481,6 +2481,105 @@ export const getNodes = os
 `)
     })
 
+    it('drops the type an earlier version wrote beside a recursive schema whose type now takes its name (#217)', async () => {
+      fs.writeFileSync(
+        'errors.yaml',
+        `openapi: 3.1.0
+info: { title: Errors, version: '1' }
+paths:
+  /errors:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  schemas:
+    Error: { type: object, properties: { cause: { $ref: '#/components/schemas/Error' } } }
+`,
+      )
+      const head = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+`
+      const procedure = `export const getErrors = os
+  .meta(openapi({ method: 'GET', path: '/errors' }))
+  .output(ErrorSchema)
+  .handler(async () => {
+    return {}
+  })
+`
+      // As wakusei wrote it with oas-truth 0.24, whose private type took the name `ErrorType`.
+      fs.mkdirSync('src', { recursive: true })
+      fs.writeFileSync(
+        'src/api.ts',
+        `${head}
+type ErrorType = { cause?: ErrorType }
+
+export const ErrorSchema: z.ZodType<ErrorType> = z.object({
+  cause: z.lazy(() => ErrorSchema).exactOptional(),
+})
+
+export type ErrorSchema = z.infer<typeof ErrorSchema>
+
+${procedure}`,
+      )
+      await generate({ input: 'errors.yaml', output: 'src/api.ts' })
+      expect(read('src/api.ts')).toBe(`${head}
+export type ErrorType = { cause?: ErrorType }
+
+export const ErrorSchema: z.ZodType<ErrorType> = z.object({
+  cause: z.lazy(() => ErrorSchema).exactOptional(),
+})
+
+${procedure}`)
+    })
+
+    it('keeps the type an earlier version named after a key that hides a global type, as the user may read it (#217)', async () => {
+      fs.writeFileSync(
+        'errors.yaml',
+        `openapi: 3.1.0
+info: { title: Errors, version: '1' }
+paths:
+  /errors:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  schemas:
+    Error: { type: object, properties: { message: { type: string } } }
+`,
+      )
+      const handler = ".handler(async () => {\n    return { message: 'oops' }\n  })"
+      const procedure = `export const getErrors = os
+  .meta(openapi({ method: 'GET', path: '/errors' }))
+  .output(ErrorSchema)
+  ${handler}
+`
+      const schema = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const ErrorSchema = z.object({ message: z.string().exactOptional() })
+`
+      // As wakusei wrote it with oas-truth 0.28, before a type took `Type` after a global's name.
+      fs.mkdirSync('src', { recursive: true })
+      fs.writeFileSync(
+        'src/api.ts',
+        `${schema}\nexport type Error = z.infer<typeof ErrorSchema>\n\n${procedure}`,
+      )
+      await generate({ input: 'errors.yaml', output: 'src/api.ts' })
+      expect(read('src/api.ts')).toBe(
+        `${schema}\nexport type ErrorType = z.infer<typeof ErrorSchema>\n\nexport type Error = z.infer<typeof ErrorSchema>\n\n${procedure}`,
+      )
+    })
+
     it('writes a contract again as the document has it', async () => {
       fs.writeFileSync('pets.yaml', PETS)
       await generate({ ...single, mode: 'contract' })
@@ -2493,6 +2592,46 @@ export const getNodes = os
 })
 
 describe('components', () => {
+  it.each([
+    ['the responses written beside the schemas', { exportResponses: true }, 'ErrorResponseType'],
+    ['the schemas alone', { exportSchemas: true }, 'ErrorResponse'],
+    [
+      'the parameters, not the responses',
+      { exportSchemas: true, exportParameters: true },
+      'ErrorResponse',
+    ],
+  ])(
+    "keeps a schema's type apart from the constants of the kinds it writes, with %s (#219)",
+    async (_, flags, type) => {
+      fs.writeFileSync(
+        'errors.yaml',
+        `openapi: 3.1.0
+info: { title: Errors, version: '1' }
+paths:
+  /pets:
+    get:
+      responses:
+        '200': { description: ok }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  schemas:
+    ErrorResponse: { type: object, properties: { message: { type: string } } }
+  responses:
+    Error:
+      description: error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+`,
+      )
+      await generate({ input: 'errors.yaml', output: '.', mode: 'contract', ...flags })
+      const types = listFiles('src')
+        .flatMap((file) => read(`src/${file}`).split('\n'))
+        .filter((line) => line.startsWith('export type '))
+      expect(types).toStrictEqual([`export type ${type} = z.infer<typeof ErrorResponseSchema>`])
+    },
+  )
+
   it('writes split schema files and their barrel', async () => {
     await generate({ components: { schemas: { output: 'src/schemas', split: true } } })
     expect(listFiles('src')).toStrictEqual([

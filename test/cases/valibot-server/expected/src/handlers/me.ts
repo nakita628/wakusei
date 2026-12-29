@@ -20,7 +20,7 @@ export const getMe = os
         v.intersect([
           UserSchema,
           v.pipe(
-            v.any(),
+            v.unknown(),
             v.check(
               (input) =>
                 typeof input !== 'object' ||

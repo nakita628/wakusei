@@ -72,18 +72,18 @@ describe('makeSchemaDeclarations', () => {
   it.each([
     [
       'zod',
-      `export const LimitedSchema=z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}))`,
+      `export const LimitedSchema=z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}) as z.ZodType<unknown>)`,
     ],
     [
       'valibot',
-      `export const LimitedSchema=v.intersect([CountSchema,v.pipe(v.any(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input <= 5)))])`,
+      `export const LimitedSchema=v.intersect([CountSchema,v.pipe(v.unknown(),v.check((input) => (typeof input !== 'number' && typeof input !== 'bigint' || input <= 5)))])`,
     ],
     [
       'arktype',
       `export const LimitedSchema=type(CountSchema).and(type("unknown").narrow((data) => (typeof data !== 'number' && typeof data !== 'bigint' || data <= 5)))`,
     ],
   ] as const)(
-    '%s: checks a keyword beside an allOf without a type of its own (#208)',
+    '%s: checks a keyword beside an allOf without a type of its own, typed by the allOf (#208, #218)',
     (lib, limited) => {
       const narrowed = {
         Count: { type: 'integer', minimum: 1 },
@@ -96,6 +96,40 @@ describe('makeSchemaDeclarations', () => {
       ).toBe(limited)
     },
   )
+
+  it.each([
+    [
+      'zod',
+      'export const RecordSchema=z.object({a:z.string().exactOptional()})\n\nexport type RecordType=z.infer<typeof RecordSchema>',
+    ],
+    [
+      'valibot',
+      'export const RecordSchema=v.object({a:v.exactOptional(v.string())})\n\nexport type RecordType=v.InferOutput<typeof RecordSchema>',
+    ],
+    [
+      'arktype',
+      'export const RecordSchema=type({"a?":"string"}).and(type("object").narrow((data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object")))\n\nexport type RecordType=typeof RecordSchema.infer',
+    ],
+  ] as const)(
+    '%s: keeps a type named after its key apart from a global type (#217)',
+    (lib, code) => {
+      const declarations = makeSchemaDeclarations(
+        { Record: { type: 'object', properties: { a: { type: 'string' } } } } as never,
+        lib,
+      )
+      expect(declarations.map((d) => [d.typeName, d.code])).toStrictEqual([['RecordType', code]])
+    },
+  )
+
+  it("keeps a type named after its key apart from another kind's constant (#219)", () => {
+    const errorSchemas = { ErrorResponse: { type: 'object' } }
+    const components = { schemas: errorSchemas, responses: { Error: { description: 'error' } } }
+    expect(
+      makeSchemaDeclarations(errorSchemas as never, 'zod', {
+        components: components as never,
+      }).map((d) => d.typeName),
+    ).toStrictEqual(['ErrorResponseType'])
+  })
 
   it('omits the inferred type when exportTypes is false', () => {
     expect(

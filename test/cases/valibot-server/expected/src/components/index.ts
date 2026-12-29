@@ -67,7 +67,7 @@ export type User2 = v.InferOutput<typeof User2Schema>
 
 export const ErrorSchema = v.object({ message: v.string() })
 
-export type Error = v.InferOutput<typeof ErrorSchema>
+export type ErrorType = v.InferOutput<typeof ErrorSchema>
 
 export const LikesSchema = v.object({ count: v.pipe(v.number(), v.integer(), v.minValue(0)) })
 
