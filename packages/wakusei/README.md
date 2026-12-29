@@ -244,7 +244,7 @@ A component is declared for JSON values, but a parameter, a response header and 
 
 ### Procedure Output
 
-The output of a procedure is the JSON body of its 2xx response. When the operation has several 2xx responses, or one with a required header, the output is oRPC's detailed one (`outputStructure: 'detailed'`), a `{ status, headers, body }` per 2xx response:
+The output of a procedure is the JSON body of its 2xx response. A `2XX` range stands for the method's conventional success status (201 for POST, 204 for DELETE without content, 200 otherwise) when the operation declares no 2xx status; a declared status takes the place of the range. When the operation has several 2xx responses, or one with a required header, the output is oRPC's detailed one (`outputStructure: 'detailed'`), a `{ status, headers, body }` per 2xx response:
 
 ```ts
 export const putPlanetsId = os
