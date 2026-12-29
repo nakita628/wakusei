@@ -146,6 +146,7 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
   const libraryImports = makeLibraryImports(config.schema)
   const declarations = makeSchemaDeclarations(components.schemas ?? {}, config.schema, {
     exportTypes: schemasExportTypes(config),
+    components,
   })
   const kindOptions = (kind: ComponentKind) => ({
     readonly: config.readonly,

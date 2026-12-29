@@ -2481,6 +2481,49 @@ export const getNodes = os
 `)
     })
 
+    it('drops the type an earlier version named after a key that hides a global type (#217)', async () => {
+      fs.writeFileSync(
+        'errors.yaml',
+        `openapi: 3.1.0
+info: { title: Errors, version: '1' }
+paths:
+  /errors:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  schemas:
+    Error: { type: object, properties: { message: { type: string } } }
+`,
+      )
+      const handler = ".handler(async () => {\n    return { message: 'oops' }\n  })"
+      const procedure = `export const getErrors = os
+  .meta(openapi({ method: 'GET', path: '/errors' }))
+  .output(ErrorSchema)
+  ${handler}
+`
+      const schema = `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const ErrorSchema = z.object({ message: z.string().exactOptional() })
+`
+      // As wakusei wrote it with oas-truth 0.28, before a type took `Type` after a global's name.
+      fs.mkdirSync('src', { recursive: true })
+      fs.writeFileSync(
+        'src/api.ts',
+        `${schema}\nexport type Error = z.infer<typeof ErrorSchema>\n\n${procedure}`,
+      )
+      await generate({ input: 'errors.yaml', output: 'src/api.ts' })
+      expect(read('src/api.ts')).toBe(
+        `${schema}\nexport type ErrorType = z.infer<typeof ErrorSchema>\n\n${procedure}`,
+      )
+    })
+
     it('writes a contract again as the document has it', async () => {
       fs.writeFileSync('pets.yaml', PETS)
       await generate({ ...single, mode: 'contract' })
