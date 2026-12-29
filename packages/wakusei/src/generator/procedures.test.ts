@@ -420,7 +420,7 @@ describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
       'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).optional()})).output(PetSchema).handler(async({input})=>{})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.preprocess((val)=>{if(typeof val!==\'string\')return val;try{return globalThis.JSON.parse(val)}catch{return val}},z.object({q:z.string().exactOptional()})).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).optional()})).output(PetSchema).handler(async({input})=>{})',
       'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{})',
       'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{})',
       'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema.optional()).handler(async({input})=>{})',
@@ -766,6 +766,52 @@ describe('a reference inside an inline schema, to one of two names that collide'
     expect(makeContract(ops, ctx)).toBe(
       `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}"})).input(z.object({owner:${identifier}})).output(z.object({owner:${identifier}}))} as const`,
     )
+  })
+})
+
+/** `GET /items` with a required `filter` query parameter given by `content`. */
+function filterOperations(content: unknown) {
+  return operationsOf({
+    '/items': {
+      get: {
+        parameters: [{ name: 'filter', in: 'query', required: true, content }],
+        responses: { '204': { description: 'Done' } },
+      },
+    },
+  })
+}
+
+describe('a parameter given by a JSON content', () => {
+  const FILTER = { type: 'object', required: ['title'], properties: { title: { type: 'string' } } }
+  const ROUTE =
+    'oc.meta(openapi({method:"GET",path:"/items",successStatus:204,successDescription:"Done"}))'
+  const PARSE =
+    "(val)=>{if(typeof val!=='string')return val;try{return globalThis.JSON.parse(val)}catch{return val}}"
+  it.each([['application/json'], ['application/json; charset=utf-8']])(
+    'parses the text of %s as JSON before the check',
+    (mediaType) => {
+      expect(makeContract(filterOperations({ [mediaType]: { schema: FILTER } }), context)).toBe(
+        `export const contract={getItems:${ROUTE}.input(z.object({filter:z.preprocess(${PARSE},z.object({title:z.string()}))}))} as const`,
+      )
+    },
+  )
+
+  it.each([
+    [
+      'valibot',
+      `v.object({filter:v.pipe(v.unknown(),v.metadata({type:"object",required:["title"],properties:{title:{type:"string"}}}),v.transform((input)=>{if(typeof input!=='string')return input;try{return globalThis.JSON.parse(input)}catch{return input}}),v.object({title:v.string()}))})`,
+    ],
+    [
+      'arktype',
+      `type({filter:type("unknown").pipe((data)=>{if(typeof data!=='string')return data;try{return globalThis.JSON.parse(data)}catch{return data}},type({title:"string"}))})`,
+    ],
+  ] as const)('parses it with %s too', (lib, input) => {
+    expect(
+      makeContract(filterOperations({ 'application/json': { schema: FILTER } }), {
+        ...context,
+        lib,
+      }),
+    ).toBe(`export const contract={getItems:${ROUTE}.input(${input})} as const`)
   })
 })
 
@@ -2013,13 +2059,13 @@ describe('makeContract', () => {
     expect(
       makeContract(operations.slice(1, 2), { ...context, lib: 'valibot', prefix: '/v1' }),
     ).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(v.object({params:v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())}),query:v.object({"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.object({q:v.exactOptional(v.string())}))}),headers:v.optional(v.object({"x-trace":v.optional(v.string())})),body:v.optional(v.object({id:v.string(),name:v.exactOptional(TagSchema)}))})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/v1/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(v.object({params:v.object({id:v.pipe(v.string(),v.regex(/^-?(?:0|[1-9]\\d*)$/),v.metadata({type:\'integer\'}),v.transform((input)=>globalThis.Number(input)),v.number(),v.safeInteger())}),query:v.object({"dry-run":v.pipe(v.string(),v.metadata({type:"boolean"}),v.pipe(v.string(),v.regex(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i),v.transform((input)=>/^(?:true|1|yes|on|y|enabled)$/i.test(input)))),filter:v.optional(v.pipe(v.unknown(),v.metadata({type:"object",properties:{q:{type:"string"}}}),v.transform((input)=>{if(typeof input!==\'string\')return input;try{return globalThis.JSON.parse(input)}catch{return input}}),v.object({q:v.exactOptional(v.string())})))}),headers:v.optional(v.object({"x-trace":v.optional(v.string())})),body:v.optional(v.object({id:v.string(),name:v.exactOptional(TagSchema)}))})).output(PetSchema)} as const',
     )
   })
 
   it('marks optional fields in the key for arktype', () => {
     expect(makeContract(operations.slice(1, 2), { ...context, lib: 'arktype' })).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"headers?":type({"x-trace?":type("string")}),"body?":type({id:"string","name?":TagSchema}).or("undefined")})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type("unknown").pipe((data)=>{if(typeof data!==\'string\')return data;try{return globalThis.JSON.parse(data)}catch{return data}},type({"q?":"string"}).and(type("object").narrow((data, ctx) => !globalThis.Array.isArray(data) && typeof data !== "function" || ctx.mustBe("an object"))))}),"headers?":type({"x-trace?":type("string")}),"body?":type({id:"string","name?":TagSchema}).or("undefined")})).output(PetSchema)} as const',
     )
   })
 

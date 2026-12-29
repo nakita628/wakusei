@@ -273,6 +273,17 @@ paths:
                 required: [email, weekly]
                 properties: { email: { type: string }, weekly: { type: boolean } }
         '503': { description: Mail is down }
+  /search:
+    # A query parameter given by JSON content: its text is parsed as JSON before the check.
+    get:
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          content:
+            application/json:
+              schema: { type: object, required: [title], properties: { title: { type: string } } }
+      responses: { '204': { description: Found } }
   /tree:
     get:
       responses:

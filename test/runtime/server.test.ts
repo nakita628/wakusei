@@ -206,6 +206,20 @@ describe.each([
     })
   })
 
+  it('parses a query parameter given by JSON content before the check', async () => {
+    const request = await makeRequest(name)
+    const search = (filter: string) => request('GET', `/search?${new URLSearchParams({ filter })}`)
+    expect(await search('{"title":"ok"}')).toStrictEqual({ status: 204, body: undefined })
+    // An object without `title`, text that is no JSON and a plain string.
+    expect(await Promise.all(['{}', '{"title":', 'ok'].map(search))).toStrictEqual(
+      Array.from({ length: 3 }, () => ({ status: 400, body: { code: 'BAD_REQUEST' } })),
+    )
+    expect(await request('GET', '/search')).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
+
   it('requires a body key that has no property, and hands its value over as it was sent', async () => {
     const request = await makeRequest(name)
     expect(await request('POST', '/posts/3/events', {})).toStrictEqual({

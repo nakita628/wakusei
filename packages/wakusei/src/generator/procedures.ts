@@ -12,7 +12,7 @@ import { getErrorCode } from '../helper/errors.js'
 import type { SchemaLib } from '../helper/library.js'
 import { getLibrary } from '../helper/library.js'
 import type { OperationInfo, SuccessResponse } from '../helper/operations.js'
-import { getBodySchema, getJsonSchema } from '../helper/operations.js'
+import { getBodySchema, getJsonMediaType, getJsonSchema } from '../helper/operations.js'
 import { inlineReferences, isAnnotation, isBareReference } from '../helper/references.js'
 
 type ProcedureContext = {
@@ -195,6 +195,20 @@ function makeParameterOptions(parameter: Pick<Parameter, 'style' | 'explode' | '
 }
 
 /**
+ * The options of a request parameter (see {@link makeParameterOptions}): one given by a JSON
+ * `content` instead of `schema` has its `contentType`, so that its text is parsed as JSON
+ * before the check.
+ */
+function makeRequestParameterOptions(parameter: Parameter) {
+  const contentType =
+    parameter.schema === undefined ? getJsonMediaType(parameter.content) : undefined
+  return {
+    ...makeParameterOptions(parameter),
+    ...(contentType !== undefined && { contentType }),
+  }
+}
+
+/**
  * The keywords of an object body whose properties join the parameters' fields, beside the
  * annotations: any other keyword checks the object as a whole (a `oneOf` of its keys,
  * `minProperties`, `dependentRequired`), which fields one by one do not. `additionalProperties`
@@ -298,7 +312,7 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
               makeParameterSchema(parameter),
               context,
               location,
-              makeParameterOptions(parameter),
+              makeRequestParameterOptions(parameter),
               direction,
             ),
             isRequired,
