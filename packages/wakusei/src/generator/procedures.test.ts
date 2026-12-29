@@ -1607,6 +1607,69 @@ function aliased(headers: unknown, rest: { readonly [status: string]: unknown } 
   }
 }
 
+describe('a 2XX response range', () => {
+  const TITLE = {
+    'application/json': {
+      schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' } } },
+    },
+  }
+  const OUTPUT = '.output(z.object({title:z.string()}))'
+
+  it.each([
+    ['get', '2XX', 'meta(openapi({method:"GET",path:"/items"}))'],
+    ['get', '2xx', 'meta(openapi({method:"GET",path:"/items"}))'],
+    ['post', '2XX', 'meta(openapi({method:"POST",path:"/items",successStatus:201}))'],
+  ] as const)(
+    'checks the output at the conventional status of %s, alone as %s',
+    (method, key, route) => {
+      const ops = operationsOf({
+        '/items': { [method]: { responses: { [key]: { description: 'OK', content: TITLE } } } },
+      })
+      expect(makeContract(ops, context)).toBe(
+        `export const contract={${method}Items:oc.${route}${OUTPUT}} as const`,
+      )
+    },
+  )
+
+  it('leaves the range to a declared 2xx status', () => {
+    const ops = operationsOf({
+      '/items': {
+        get: {
+          responses: {
+            '2XX': { description: 'OK', content: TITLE },
+            '200': {
+              description: 'OK',
+              content: { 'application/json': { schema: { type: 'string' } } },
+            },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getItems:oc.meta(openapi({method:"GET",path:"/items"})).output(z.string())} as const',
+    )
+  })
+
+  it('takes a required header of the range into the detailed output', () => {
+    const ops = operationsOf({
+      '/items': {
+        get: {
+          responses: {
+            '2XX': {
+              description: 'Listed',
+              headers: { 'X-Total': { required: true, schema: { type: 'string' } } },
+              content: TITLE,
+            },
+          },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getItems:oc.meta(openapi({method:"GET",path:"/items",outputStructure:"detailed"})).output(z.object({status:z.literal(200).meta({description:"Listed"}),headers:z.object({"x-total":z.string()}),body:z.object({title:z.string()})}))} as const',
+    )
+  })
+})
+
 describe('several 2xx responses, or one with a required header', () => {
   const PET = { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } }
   const INT =
