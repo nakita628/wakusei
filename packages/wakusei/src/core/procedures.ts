@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import type { OpenAPI } from 'oas-truth'
 import { makeSchemaIdentifiers } from 'oas-truth'
 
-import { emit, formatAsWritten } from '../emit/index.js'
+import { emit } from '../emit/index.js'
 import { readFile, unlink } from '../file/index.js'
 import {
   IMPLEMENTER,
@@ -290,15 +290,16 @@ export function writeSingleFile(openapi: OpenAPI, config: WakuseiConfig, file: s
     if (parts.length === 0) return
     const code = withImports(parts.join('\n\n'), makeLibraryImports(config.schema))
     const existing = config.mode === 'server' ? yield* readFile(file) : null
-    // The file holds them as it was written: formatted.
-    const retired =
-      existing === null
-        ? []
-        : yield* formatAsWritten(makeRetiredSchemaStatements(schemas, config.schema))
     const merged =
       existing === null
         ? { code, conflicts: [] }
-        : mergeProcedureFile(existing, code, new Set(), retired, true)
+        : mergeProcedureFile(
+            existing,
+            code,
+            new Set(),
+            makeRetiredSchemaStatements(schemas, config.schema),
+            true,
+          )
     if (merged.conflicts.length > 0) {
       yield* new HandlerMergeError({
         message: `cannot write a procedure or a schema under a name ${file} already declares for code of its own (a helper, an import); rename that code and what reads it, then run again:\n${merged.conflicts.map((name) => `  ${name}`).join('\n')}`,
