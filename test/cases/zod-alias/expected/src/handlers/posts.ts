@@ -155,7 +155,19 @@ export const patchPostsPostId = os
           title: z.string().min(1).exactOptional(),
           status: PostStatusSchema.exactOptional(),
         })
-        .refine((val) => globalThis.Object.keys(val).length >= 1),
+        .check((ctx) => {
+          const val = ctx.value
+          if (!(globalThis.Object.keys(val).length >= 1)) {
+            ctx.issues.push({
+              code: 'too_small',
+              origin: 'object',
+              minimum: 1,
+              inclusive: true,
+              input: val,
+              continue: true,
+            })
+          }
+        }),
     }),
   )
   .output(PostSchema)

@@ -1,13 +1,16 @@
-import type { Schema } from 'oas-truth'
+import type { Schema, SchemaDeclaration } from 'oas-truth'
 import { makeAdapter, makeSchemaDeclarations as declareSchemas } from 'oas-truth'
 
 import type { SchemaLib } from '../helper/library.js'
 
 /**
  * One `export const <X>Schema=...` declaration per `components.schemas` entry, through
- * oas-truth: dependency-first order, `$ref` cycles and colliding names are its job. The
- * host choice is that the exported type is named after the constant
- * (`export type PostSchema = z.infer<typeof PostSchema>`) when `exportTypes` is on.
+ * oas-truth: dependency-first order, `$ref` cycles and colliding names are its job. With
+ * `exportTypes`, the type beside it is named after the key
+ * (`export type Post = z.infer<typeof PostSchema>`). A component that a request or a response
+ * reads otherwise (a required `readOnly` or `writeOnly` property) is also declared for that
+ * direction, as `PostRequestSchema` and `PostResponseSchema`, which the modules of the other
+ * Components kinds name; the procedures name `PostSchema` still.
  */
 export function makeSchemaDeclarations(
   schemas: { readonly [k: string]: Schema },
@@ -16,6 +19,23 @@ export function makeSchemaDeclarations(
 ) {
   return declareSchemas(schemas, makeAdapter(lib), {
     exportTypes: options?.exportTypes ?? true,
-    typeAlias: 'const',
   })
+}
+
+/**
+ * The statements an earlier wakusei wrote beside `declarations` that this one writes no more,
+ * for the merge of a single-file server to retire (`mergeProcedureFile`): the type named after
+ * the constant, `export type PetSchema=z.infer<typeof PetSchema>`, whose place the type named
+ * after the key takes. It does not read the schema, so it reads the same whatever the
+ * document says. The type a recursive schema's annotation named (`type NodeType`) goes as a
+ * type only the generator's declarations read.
+ */
+export function makeRetiredSchemaStatements(
+  declarations: readonly SchemaDeclaration[],
+  lib: SchemaLib,
+) {
+  const adapter = makeAdapter(lib)
+  return declarations.map((declaration) =>
+    adapter.renderTypeInfer(declaration.varName, declaration.varName),
+  )
 }

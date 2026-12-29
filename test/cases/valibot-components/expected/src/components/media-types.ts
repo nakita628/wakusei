@@ -3,4 +3,4 @@ import { PostSchema } from '../schemas'
 
 export const PostJsonMediaTypeSchema = PostSchema
 
-export type PostJsonMediaTypeSchema = v.InferOutput<typeof PostJsonMediaTypeSchema>
+export type PostJsonMediaType = v.InferOutput<typeof PostJsonMediaTypeSchema>

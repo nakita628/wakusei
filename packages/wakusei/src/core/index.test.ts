@@ -257,11 +257,11 @@ describe('server mode', () => {
 
 export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 `)
   })
 
@@ -1115,11 +1115,11 @@ import * as z from 'zod'
 
 export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
@@ -1265,7 +1265,7 @@ export const contract = {
 
 export const TagSchema = z.string()
 
-export type TagSchema = z.infer<typeof TagSchema>
+export type Tag = z.infer<typeof TagSchema>
 `)
   })
 
@@ -1297,7 +1297,7 @@ import * as z from 'zod'
 
 export const PathsPetsPostRequestBodyContentApplicationJsonSchema = z.object({ name: z.string() })
 
-export type PathsPetsPostRequestBodyContentApplicationJsonSchema = z.infer<
+export type PathsPetsPostRequestBodyContentApplicationJson = z.infer<
   typeof PathsPetsPostRequestBodyContentApplicationJsonSchema
 >
 
@@ -1735,11 +1735,11 @@ import * as z from 'zod'
 
 export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
@@ -1807,11 +1807,11 @@ import * as z from 'zod'
 
 export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 
 export const contract = {
   getPosts: oc
@@ -2176,11 +2176,11 @@ describe('single-file output', () => {
       '',
       'export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })',
       '',
-      'export type PostSchema = z.infer<typeof PostSchema>',
+      'export type Post = z.infer<typeof PostSchema>',
       '',
       'export const CreatePostSchema = z.object({ title: z.string() })',
       '',
-      'export type CreatePostSchema = z.infer<typeof CreatePostSchema>',
+      'export type CreatePost = z.infer<typeof CreatePostSchema>',
       '',
     ])
   })
@@ -2281,11 +2281,11 @@ import * as z from 'zod'
 
 export const PetSchema = z.object({ name: z.string() })
 
-export type PetSchema = z.infer<typeof PetSchema>
+export type Pet = z.infer<typeof PetSchema>
 
 export const TagSchema = z.string()
 
-export type TagSchema = z.infer<typeof TagSchema>
+export type Tag = z.infer<typeof TagSchema>
 
 export const getPets = os
   .meta(openapi({ method: 'GET', path: '/pets' }))
@@ -2339,7 +2339,7 @@ export const getPets = os
         // A schema the document dropped stays, as a helper would, after the generator's.
         .replace(
           'export const TagSchema = z.string()',
-          'export const OwnerSchema = z.string()\n\nexport type OwnerSchema = z.infer<typeof OwnerSchema>\n\nexport const TagSchema = z.string()',
+          'export const OwnerSchema = z.string()\n\nexport type Owner = z.infer<typeof OwnerSchema>\n\nexport const TagSchema = z.string()',
         )
       expect(read('src/api.ts')).toBe(`${merged}
 export const postPets = os
@@ -2369,6 +2369,66 @@ export const postPets = os
         }),
       )
       expect(read('src/api.ts')).toBe(edited)
+    })
+
+    it('drops the types an earlier version wrote beside a recursive schema, and keeps the handler', async () => {
+      fs.writeFileSync(
+        'nodes.yaml',
+        `openapi: 3.1.0
+info: { title: Nodes, version: '1' }
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Node' }
+components:
+  schemas:
+    Node: { type: object, properties: { children: { type: array, items: { $ref: '#/components/schemas/Node' } } } }
+`,
+      )
+      const handler = '.handler(async () => {\n    return { children: [] }\n  })'
+      // As wakusei wrote it with oas-truth 0.24, before the types were named after their keys.
+      fs.mkdirSync('src', { recursive: true })
+      fs.writeFileSync(
+        'src/api.ts',
+        `import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+type NodeType = { children?: NodeType[] }
+
+export const NodeSchema: z.ZodType<NodeType> = z.object({
+  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
+})
+
+export type NodeSchema = z.infer<typeof NodeSchema>
+
+export const getNodes = os
+  .meta(openapi({ method: 'GET', path: '/nodes' }))
+  .output(NodeSchema)
+  ${handler}
+`,
+      )
+      await generate({ input: 'nodes.yaml', output: 'src/api.ts' })
+      expect(read('src/api.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export type Node = { children?: Node[] }
+
+export const NodeSchema: z.ZodType<Node> = z.object({
+  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),
+})
+
+export const getNodes = os
+  .meta(openapi({ method: 'GET', path: '/nodes' }))
+  .output(NodeSchema)
+  ${handler}
+`)
     })
 
     it('writes a contract again as the document has it', async () => {
@@ -2457,11 +2517,11 @@ export const CreatePostSchema = z.object({ title: z.string() })
 
 export const PostSchema = z.object({ id: z.int().exactOptional() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const ErrorResponseSchema = z.object({ message: z.string().exactOptional() })
 
-export type ErrorResponseSchema = z.infer<typeof ErrorResponseSchema>
+export type ErrorResponse = z.infer<typeof ErrorResponseSchema>
 `)
   })
 
@@ -2518,7 +2578,7 @@ import { PetSchema } from './schemas'
 
 export const PetJsonMediaTypeSchema = PetSchema
 
-export type PetJsonMediaTypeSchema = z.infer<typeof PetJsonMediaTypeSchema>
+export type PetJsonMediaType = z.infer<typeof PetJsonMediaTypeSchema>
 `)
   })
 
@@ -2650,7 +2710,7 @@ export const LimitParamsSchema = z.preprocess(
   z.number().int(),
 )
 
-export type LimitParamsSchema = z.infer<typeof LimitParamsSchema>
+export type LimitParams = z.infer<typeof LimitParamsSchema>
 `)
   })
 
@@ -2699,11 +2759,11 @@ export const LimitParamsSchema = z.preprocess(
 
 export const PostSchema = z.object({ id: z.int().min(1), title: z.string() })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string() })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
 `)
   })
 })

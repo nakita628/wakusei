@@ -140,7 +140,19 @@ export const contract = {
             title: z.string().min(1).exactOptional(),
             status: PostStatusSchema.exactOptional(),
           })
-          .refine((val) => globalThis.Object.keys(val).length >= 1),
+          .check((ctx) => {
+            const val = ctx.value
+            if (!(globalThis.Object.keys(val).length >= 1)) {
+              ctx.issues.push({
+                code: 'too_small',
+                origin: 'object',
+                minimum: 1,
+                inclusive: true,
+                input: val,
+                continue: true,
+              })
+            }
+          }),
       }),
     )
     .output(PostSchema),
@@ -349,16 +361,19 @@ export const contract = {
         profile: z
           .intersection(
             UserSchema,
-            z.any().refine(
-              (val) =>
-                typeof val !== 'object' ||
-                val === null ||
-                globalThis.Array.isArray(val) ||
-                z
-                  .looseObject({})
-                  .refine((val) => ['login'].every((key) => globalThis.Object.hasOwn(val, key)))
-                  .safeParse(val).success,
-            ),
+            z.any().check((ctx) => {
+              const val = ctx.value
+              if (typeof val !== 'object' || val === null || globalThis.Array.isArray(val)) return
+              const result = z
+                .looseObject({})
+                .refine((val) => ['login'].every((key) => globalThis.Object.hasOwn(val, key)))
+                .safeParse(val)
+              if (!result.success) {
+                for (const issue of result.error.issues) {
+                  ctx.issues.push({ ...issue, input: ctx.value, continue: true })
+                }
+              }
+            }),
           )
           .exactOptional(),
       }),

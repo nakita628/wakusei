@@ -1099,6 +1099,86 @@ describe('mergeProcedureFile with retired statements', () => {
   })
 })
 
+describe('mergeProcedureFile of a module that owns its declarations', () => {
+  const generated =
+    "import * as z from 'zod'\n\nexport const PetSchema=z.object({name:z.string()})\n\nexport type Pet=z.infer<typeof PetSchema>\n\nexport const getPets=os.getPets.output(PetSchema).handler(async()=>{})\n"
+  /** A file that holds `PetSchema`, `statements` and `getPets`, merged with `generated`. */
+  const merge = (statements: string) =>
+    mergeProcedureFile(
+      `import * as z from 'zod'\n\nexport const PetSchema = z.object({ name: z.string() })\n\n${statements}\n\nexport const getPets = os.getPets.output(PetSchema).handler(async () => {})\n`,
+      generated,
+      new Set(),
+      [],
+      true,
+    )
+
+  it('writes again a type as the generator writes it', () => {
+    expect(merge('export type Pet = z.infer<typeof PetSchema>')).toStrictEqual({
+      code: generated,
+      conflicts: [],
+    })
+  })
+
+  it.each([
+    ['an interface', 'interface Pet {\n  name: string\n}'],
+    ['a type it does not export', 'type Pet = z.infer<typeof PetSchema>'],
+    ['an exported type of its own', 'export type Pet = { name: string; extra: number }'],
+    ['a class', 'class Pet {}'],
+    ['an enum', 'enum Pet {\n  A,\n}'],
+    ['a namespace', 'namespace Pet {\n  export const a = 1\n}'],
+  ])('names a conflict for %s of the user under the name of its type', (_, statements) => {
+    expect(merge(statements).conflicts).toStrictEqual(['Pet'])
+  })
+
+  it('keeps a value of the user under the name of its type, which a type does not take', () => {
+    expect(merge("export const Pet = { kind: 'dog' }")).toStrictEqual({
+      code: generated.replace(
+        '\n\nexport const getPets',
+        "\n\nexport const Pet = { kind: 'dog' }\n\nexport const getPets",
+      ),
+      conflicts: [],
+    })
+  })
+
+  const NODE =
+    'import * as z from \'zod\'\n\nexport type Node={"next"?:(Node)[]}\n\nexport const NodeSchema:z.ZodType<Node>=z.object({next:z.array(z.lazy(() => NodeSchema)).exactOptional()})\n\nexport const getNodes=os.getNodes.output(NodeSchema).handler(async()=>{})\n'
+
+  it('writes again the type of a recursive schema the document changed, which its schema reads', () => {
+    const existing =
+      "import * as z from 'zod'\n\nexport type Node = { children?: Node[] }\n\nexport const NodeSchema: z.ZodType<Node> = z.object({\n  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),\n})\n\nexport const getNodes = os.getNodes.output(NodeSchema).handler(async () => {})\n"
+    expect(mergeProcedureFile(existing, NODE, new Set(), [], true)).toStrictEqual({
+      code: NODE,
+      conflicts: [],
+    })
+  })
+
+  // As wakusei wrote it with oas-truth 0.24, for a document that has changed since.
+  const EARLIER =
+    "import * as z from 'zod'\n\ntype NodeType = { children?: NodeType[] }\n\nexport const NodeSchema: z.ZodType<NodeType> = z.object({\n  children: z.array(z.lazy(() => NodeSchema)).exactOptional(),\n})\n\nexport type NodeSchema = z.infer<typeof NodeSchema>\n\nexport const getNodes = os.getNodes.output(NodeSchema).handler(async () => {})\n"
+  const retired = ['export type NodeSchema=z.infer<typeof NodeSchema>']
+
+  it('drops the types an earlier version wrote beside a recursive schema, whatever they read', () => {
+    expect(mergeProcedureFile(EARLIER, NODE, new Set(), retired, true)).toStrictEqual({
+      code: NODE,
+      conflicts: [],
+    })
+  })
+
+  it('keeps such a type when code of the user reads it', () => {
+    const existing = EARLIER.replace(
+      'export const getNodes',
+      'const roots: NodeType[] = []\n\nexport const getNodes',
+    )
+    expect(mergeProcedureFile(existing, NODE, new Set(), retired, true)).toStrictEqual({
+      code: NODE.replace(
+        '\n\nexport const getNodes',
+        '\n\ntype NodeType = { children?: NodeType[] }\n\nconst roots: NodeType[] = []\n\nexport const getNodes',
+      ),
+      conflicts: [],
+    })
+  })
+})
+
 describe('exportedNames', () => {
   it('reads the values a module exports, declared, listed or re-exported', () => {
     expect(

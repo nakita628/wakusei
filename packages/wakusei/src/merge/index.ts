@@ -629,12 +629,20 @@ function declaredNames(statement: Program['body'][number]): readonly string[] {
 /**
  * The names a top-level statement of the generator's declares, a schema and its type among
  * them: those of {@link declaredNames}, each name a destructuring `const` binds
- * (`const { Node } = scope(…).export()`), `type T = …` and `interface I {}`.
+ * (`const { Node } = scope(…).export()`), `type T = …`, `interface I {}`, `enum E {}` and
+ * `namespace N {}`.
  */
 function namesOf(statement: Program['body'][number]): readonly string[] {
   const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
-  if (node?.type === 'TSTypeAliasDeclaration' || node?.type === 'TSInterfaceDeclaration') {
+  if (
+    node?.type === 'TSTypeAliasDeclaration' ||
+    node?.type === 'TSInterfaceDeclaration' ||
+    node?.type === 'TSEnumDeclaration'
+  ) {
     return [node.id.name]
+  }
+  if (node?.type === 'TSModuleDeclaration') {
+    return node.id.type === 'Identifier' ? [node.id.name] : []
   }
   if (node?.type !== 'VariableDeclaration') return declaredNames(statement)
   return node.declarations.flatMap((declarator) =>
@@ -643,6 +651,50 @@ function namesOf(statement: Program['body'][number]): readonly string[] {
       (candidate): candidate is Node & { readonly type: 'Identifier' } =>
         candidate.type === 'Identifier',
     ).map((identifier) => identifier.name),
+  )
+}
+
+/** How a top-level statement declares its names: `export type`, `const`, `interface`, … */
+function shapeOf(statement: Program['body'][number]) {
+  const isExported = statement.type === 'ExportNamedDeclaration'
+  const node = isExported ? statement.declaration : statement
+  const kind = node?.type === 'VariableDeclaration' ? node.kind : (node?.type ?? statement.type)
+  return isExported ? `export ${kind}` : kind
+}
+
+/** Whether `statement` declares a type alone (`type T = …`, `interface I {}`), not exported. */
+function isPrivateType(statement: Program['body'][number]) {
+  return statement.type === 'TSTypeAliasDeclaration' || statement.type === 'TSInterfaceDeclaration'
+}
+
+/**
+ * Each name a top-level statement declares, in each namespace it takes it in: `value:PetSchema`
+ * for a `const`, `type:Pet` for a `type`, both for a class, an enum or a namespace. A value and
+ * a type of one name do not collide.
+ */
+function spacedNamesOf(statement: Program['body'][number]) {
+  const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+  const spaces =
+    node?.type === 'TSTypeAliasDeclaration' || node?.type === 'TSInterfaceDeclaration'
+      ? ['type']
+      : node?.type === 'VariableDeclaration' || node?.type === 'FunctionDeclaration'
+        ? ['value']
+        : ['value', 'type']
+  return namesOf(statement).flatMap((name) => spaces.map((space) => `${space}:${name}`))
+}
+
+/** The name of a binding of {@link spacedNamesOf}: `Pet` for `type:Pet`. */
+function nameOfBinding(binding: string) {
+  return binding.slice(binding.indexOf(':') + 1)
+}
+
+/** The names `node` reads or declares: every identifier in it. */
+function identifiersIn(node: Node) {
+  return new Set(
+    descendantsWhere(
+      node,
+      (candidate): candidate is Node & { readonly name: string } => candidate.type === 'Identifier',
+    ).map((candidate) => candidate.name),
   )
 }
 
@@ -696,9 +748,18 @@ function statementText(code: string, statements: Program['body'], index: number)
  * the schemas of a single-file output: every statement the generator writes beside the
  * procedures is written again, read by a procedure or not, in place of the statement of the
  * existing file that declares one of its names (a schema as an earlier run wrote it, which
- * the document has changed since). The user's code cannot win such a name: one an import of
- * theirs binds is in `conflicts` too. A declaration the generator no longer writes (a schema
- * the document dropped) cannot be told from a helper, and stays.
+ * the document has changed since). A name is the generator's in the namespace it takes: a
+ * value of the user's (`const Pet`) beside the generator's type `Pet` is theirs, and stays. A
+ * statement of the existing file is the generator's when it declares each name the generator
+ * declares too as the generator does: a value in the same form (`export const PetSchema`), a
+ * type as the generator writes it, or one a value of the generator's reads (`type Node` of
+ * `NodeSchema: z.ZodType<Node>`). Any other is the user's (`interface Pet`, `enum Pet`, an
+ * `export type Pet` of their own), and its name is in `conflicts`, as one an import of theirs
+ * binds is: the user's code cannot win such a name. A type that is not exported, which the
+ * generator's statements read and nothing else does, is one an earlier version wrote under
+ * another name (`type NodeType`), and goes with them. A declaration the generator no longer
+ * writes (a schema the document dropped) cannot be told from a helper, and stays, unless
+ * `retired` names it as an earlier run wrote it.
  *
  * An existing file that does not parse has an empty tree, in which every procedure looks
  * missing: merging would write the stubs over the edit that broke it. It is returned as it
@@ -753,7 +814,56 @@ export function mergeProcedureFile(
     ...preamble.map((statement) => statementKey(generatedFile, statement)),
     ...retired.map(keyOf),
   ])
-  const ownedNames = new Set(ownsDeclarations ? preamble.flatMap(namesOf) : [])
+  // What the generator declares beside the procedures of a module that owns its declarations,
+  // each name in the namespace it takes (`value:PetSchema`, `type:Pet`), with its statement.
+  const ownedBindings = new Map(
+    (ownsDeclarations ? preamble : []).flatMap((statement) =>
+      spacedNamesOf(statement).map((binding) => [binding, statement] as const),
+    ),
+  )
+  const { body } = existingFile.program
+  // A value of the existing file the generator declares in the same form (`export const
+  // PetSchema`): the generator's, as an earlier run wrote it, the document changed since or not.
+  const isGeneratorsValue = (statement: Program['body'][number], binding: string) => {
+    const declaration = ownedBindings.get(binding)
+    return (
+      binding.startsWith('value:') &&
+      declaration !== undefined &&
+      shapeOf(statement) === shapeOf(declaration)
+    )
+  }
+  // A type of the generator's is the one it writes (`export type Pet=z.infer<typeof
+  // PetSchema>`), or one a value of the generator's in the existing file reads (`type Node`
+  // of `NodeSchema: z.ZodType<Node>`), the document changed since or not. Any other type of
+  // that name is the user's: one an earlier version wrote was named otherwise.
+  const isGeneratorsType = (statement: Program['body'][number], binding: string) => {
+    const declaration = ownedBindings.get(binding)
+    return (
+      binding.startsWith('type:') &&
+      declaration !== undefined &&
+      shapeOf(statement) === shapeOf(declaration) &&
+      (statementKey(existingFile, statement) === statementKey(generatedFile, declaration) ||
+        body.some(
+          (other) =>
+            other !== statement &&
+            spacedNamesOf(other).some(
+              (each) => ownedBindings.has(each) && isGeneratorsValue(other, each),
+            ) &&
+            identifiersIn(other).has(nameOfBinding(binding)),
+        ))
+    )
+  }
+  // A statement that declares a name of the generator's is the generator's when it declares
+  // each such name as the generator does; otherwise it is the user's, and the name a conflict.
+  const isGenerators = (statement: Program['body'][number]) => {
+    const shared = spacedNamesOf(statement).filter((binding) => ownedBindings.has(binding))
+    return (
+      shared.length > 0 &&
+      shared.every(
+        (binding) => isGeneratorsValue(statement, binding) || isGeneratorsType(statement, binding),
+      )
+    )
+  }
   const matched = new Set([...matches.values()].map((procedure) => procedure.statement))
   // A procedure of the existing file: one the document still has, or a chain that ends in
   // a handler, of a procedure it no longer has. Either is the generator's to write.
@@ -764,16 +874,12 @@ export function mergeProcedureFile(
       (matched.has(procedure.statement) || findCall(procedure, 'handler') !== undefined)
     )
   }
-  const { body } = existingFile.program
   const sectionAt = (statement: Program['body'][number]) =>
     sections.findIndex((section) => section.statement === statement)
-  const kept = body.flatMap((statement, index) => {
-    if (
-      statement.type === 'ImportDeclaration' ||
-      isProcedure(statement) ||
-      preambleKeys.has(statementKey(existingFile, statement)) ||
-      namesOf(statement).some((name) => ownedNames.has(name))
-    ) {
+  const isReplaced = (statement: Program['body'][number]) =>
+    preambleKeys.has(statementKey(existingFile, statement)) || isGenerators(statement)
+  const written = body.flatMap((statement, index) => {
+    if (statement.type === 'ImportDeclaration' || isProcedure(statement) || isReplaced(statement)) {
       return []
     }
     return [
@@ -791,22 +897,62 @@ export function mergeProcedureFile(
       },
     ]
   })
+  // A type an earlier version wrote that this one names otherwise (`type NodeType` of
+  // `NodeSchema: z.ZodType<NodeType>`): not exported, read by a statement the generator writes
+  // again, and by nothing that stays, written or kept.
+  const replaced = body.filter(
+    (statement) =>
+      statement.type !== 'ImportDeclaration' && !isProcedure(statement) && isReplaced(statement),
+  )
+  const sectionNames = parse(sections.map((section) => section.text).join('\n\n'))
+  const stays = (name: string, entry: (typeof written)[number]) =>
+    sectionNames.errors.length > 0 ||
+    identifierNames(generated).has(name) ||
+    identifiersIn(sectionNames.program).has(name) ||
+    written.some((other) => other !== entry && identifiersIn(other.statement).has(name))
+  const kept = written.filter(
+    (entry) =>
+      !(
+        ownsDeclarations &&
+        isPrivateType(entry.statement) &&
+        namesOf(entry.statement).every(
+          (name) =>
+            replaced.some((statement) => identifiersIn(statement).has(name)) && !stays(name, entry),
+        )
+      ),
+  )
   if (existingProcedures.length === 0 && kept.length === 0) {
     return { code: generated, conflicts: [] }
   }
   const owned = new Set([...managed, ...importsOf(generatedFile).map((decl) => decl.source.value)])
   // The names the user's code binds: by an import the generator does not own, or by a
   // statement of the user's.
+  const userImports = importsOf(existingFile)
+    .filter((decl) => !isOwnedModule(decl.source.value, owned))
+    .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name))
   const users = new Set([
-    ...importsOf(existingFile)
-      .filter((decl) => !isOwnedModule(decl.source.value, owned))
-      .flatMap((decl) => decl.specifiers.map((specifier) => specifier.local.name)),
+    ...userImports,
     ...kept.flatMap((entry) => declaredNames(entry.statement)),
   ])
+  // An import may bind a value or a type; a statement binds what it declares.
+  const userBindings = new Set([
+    ...userImports.flatMap((name) => [`value:${name}`, `type:${name}`]),
+    ...kept.flatMap((entry) =>
+      ownsDeclarations
+        ? spacedNamesOf(entry.statement)
+        : declaredNames(entry.statement).map((name) => `value:${name}`),
+    ),
+  ])
   const conflicts = [
-    ...generatedProcedures.map((procedure) => procedure.name),
-    ...ownedNames,
-  ].filter((name) => users.has(name))
+    ...new Set(
+      [
+        ...generatedProcedures.map((procedure) => `value:${procedure.name}`),
+        ...ownedBindings.keys(),
+      ]
+        .filter((binding) => userBindings.has(binding))
+        .map(nameOfBinding),
+    ),
+  ]
   if (conflicts.length > 0) return { code: existing, conflicts }
   // A stable sort: the statements that go to one place keep their order.
   const placed = [

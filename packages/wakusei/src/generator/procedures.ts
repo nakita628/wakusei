@@ -138,9 +138,11 @@ function isIgnoredHeader(parameter: Parameter) {
 
 /**
  * A parameter carries either `schema` or a `content` map; without either it accepts
- * anything rather than leaving the generator a hole.
+ * anything rather than leaving the generator a hole. A boolean `schema` (OpenAPI 3.1) is the
+ * schema it stands for: `true` takes any value, as `{}` does, and `false` takes none.
  */
 function makeParameterSchema(parameter: Pick<Parameter, 'schema' | 'content'>): Schema {
+  if (typeof parameter.schema === 'boolean') return parameter.schema ? {} : { not: {} }
   return parameter.schema ?? getJsonSchema(parameter.content) ?? {}
 }
 

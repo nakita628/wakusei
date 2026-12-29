@@ -2,11 +2,11 @@ import * as v from 'valibot'
 import { PostStatusSchema } from './postStatus'
 import { AuthorSchema } from './author'
 
-type PostType = {
+export type Post = {
   id: number
   title: string
   status: v.InferOutput<typeof PostStatusSchema>
-  replies?: PostType[] | undefined
+  replies?: Post[] | undefined
   author?: v.InferOutput<typeof AuthorSchema> | undefined
 }
 
@@ -18,12 +18,10 @@ type PostInput = {
   author?: v.InferInput<typeof AuthorSchema> | undefined
 }
 
-export const PostSchema: v.GenericSchema<PostInput, PostType> = v.object({
+export const PostSchema: v.GenericSchema<PostInput, Post> = v.object({
   id: v.pipe(v.number(), v.integer(), v.minValue(1)),
   title: v.pipe(v.string(), v.minCodePoints(1)),
   status: PostStatusSchema,
   replies: v.exactOptional(v.array(v.lazy(() => PostSchema))),
   author: v.exactOptional(v.lazy(() => AuthorSchema)),
 })
-
-export type PostSchema = v.InferOutput<typeof PostSchema>

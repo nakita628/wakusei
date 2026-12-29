@@ -701,10 +701,51 @@ describe('a reference inside an inline schema, to one of two names that collide'
   })
 })
 
+describe('a parameter whose schema is a boolean', () => {
+  it('takes any value for true and none for false', () => {
+    const ops = operationsOf({
+      '/pets': {
+        get: {
+          parameters: [
+            { name: 'any', in: 'query', required: true, schema: true },
+            { name: 'none', in: 'query', schema: false },
+          ],
+          responses: { '204': { description: 'No Content' } },
+        },
+      },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={getPets:oc.meta(openapi({method:"GET",path:"/pets",successStatus:204})).input(z.object({any:z.any(),none:z.never().exactOptional()}))} as const',
+    )
+  })
+})
+
+describe('a keyword beside an allOf, without a type of its own', () => {
+  it('checks the keyword in a property of the body (#208)', () => {
+    const { operations: ops, context: ctx } = makeColliding(
+      { Count: { type: 'integer', minimum: 1 } },
+      {
+        requestBody: {
+          required: true,
+          content: json({
+            type: 'object',
+            required: ['count'],
+            properties: { count: { allOf: [{ $ref: '#/components/schemas/Count' }], maximum: 5 } },
+          }),
+        },
+        responses: { '204': { description: 'ok' } },
+      },
+    )
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,successDescription:"ok"})).input(z.object({count:z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}))}))} as const`,
+    )
+  })
+})
+
 describe('a $ref with keywords beside it', () => {
   const PET = { type: 'object', properties: { name: { type: ['string', 'null'] } } }
   const REQUIRED_NAME =
-    'z.intersection(PetSchema,z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success))'
+    'z.intersection(PetSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}))'
 
   it('checks a keyword beside the $ref in the body and the output, in both modes', () => {
     const schema = { $ref: '#/components/schemas/Pet', required: ['name'] }
@@ -1015,7 +1056,7 @@ describe('an object body whose properties are checked together, next to paramete
   it('keeps the request in its parts for a oneOf of its keys, in both modes', () => {
     const { operations: ops, context: ctx } = makeColliding({}, operation(NAME_OR_CODE))
     const body =
-      'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success),z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success)]))'
+      'z.intersection(z.looseObject({name:z.string().exactOptional(),code:z.int().exactOptional()}),z.xor([z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["name"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}),z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["code"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}})]))'
     const input = `.input(z.object({params:z.object({id:z.string()}),body:${body}}))`
     expect(makeServerProcedures(ops, ctx)).toBe(
       `export const postPetsId=os.${ROUTE}${input}.handler(async({input})=>{})`,
@@ -1099,7 +1140,7 @@ describe('an object body that requires a key it has no property for, next to par
       'a required beside a $ref',
       { $ref: '#/components/schemas/Edit', required: ['payload'] },
       { type: 'object', properties: NOTE },
-      'z.intersection(EditSchema,z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["payload"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success))',
+      'z.intersection(EditSchema,z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["payload"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}))',
     ],
   ])('keeps the request in its parts for %s', (_, schema, component, body) => {
     const { operations: ops, context: ctx } = makeColliding({ Edit: component }, operation(schema))
