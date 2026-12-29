@@ -87,10 +87,15 @@ function makeName(method: HttpMethod, path: string) {
 
 /**
  * `responses` with its `2XX` range (in any case) at the method's conventional success status,
- * when it declares no 2xx status: oRPC answers at one status, and the range covers it. A
- * declared 2xx status overrides the range, which is then left as it is.
+ * when it declares no 2xx status: oRPC answers at one status, and the range covers it. A range
+ * with content is at 200 rather than 204, which has no body. A declared 2xx status overrides
+ * the range, which is then left as it is.
  */
-function withSuccessRange(method: HttpMethod, responses: Operation['responses'] | undefined) {
+function withSuccessRange(
+  method: HttpMethod,
+  responses: Operation['responses'] | undefined,
+  openapi: OpenAPI,
+) {
   if (responses === undefined) return undefined
   const entries = Object.entries(responses)
   const range = entries.find(([key]) => key.toUpperCase() === '2XX')
@@ -99,7 +104,10 @@ function withSuccessRange(method: HttpMethod, responses: Operation['responses'] 
     return Number.isInteger(status) && status >= 200 && status < 300
   })
   if (range === undefined || hasStatus) return responses
-  return { ...responses, [String(makeSuccessStatus(method, undefined))]: range[1] }
+  const resolved = resolveResponse(range[1], openapi)
+  const hasContent = resolved.ok && Object.keys(resolved.value.content ?? {}).length > 0
+  const status = makeSuccessStatus(method, undefined)
+  return { ...responses, [String(status === 204 && hasContent ? 200 : status)]: range[1] }
 }
 
 /** The first 2xx response the operation declares, else the method's conventional one. */
@@ -282,7 +290,7 @@ function makeOperationInfos(
       ).values(),
     ]
     // A `2XX` range alone is the response at the conventional success status.
-    const responses = withSuccessRange(method, operation.responses)
+    const responses = withSuccessRange(method, operation.responses, openapi)
     const successStatus = makeSuccessStatus(method, responses)
     const successResponse = responses?.[String(successStatus)]
     const success =
@@ -472,7 +480,7 @@ export function makeUnresolvedHeaders(openapi: OpenAPI) {
   return makePathItems(openapi).flatMap(({ source, pathItem }) =>
     HTTP_METHODS.flatMap((method) =>
       makeResponsesBetween(
-        withSuccessRange(method, pathItem[method]?.responses),
+        withSuccessRange(method, pathItem[method]?.responses, openapi),
         openapi,
         200,
         300,

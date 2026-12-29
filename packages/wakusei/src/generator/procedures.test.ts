@@ -1619,6 +1619,7 @@ describe('a 2XX response range', () => {
     ['get', '2XX', 'meta(openapi({method:"GET",path:"/items"}))'],
     ['get', '2xx', 'meta(openapi({method:"GET",path:"/items"}))'],
     ['post', '2XX', 'meta(openapi({method:"POST",path:"/items",successStatus:201}))'],
+    ['delete', '2XX', 'meta(openapi({method:"DELETE",path:"/items"}))'],
   ] as const)(
     'checks the output at the conventional status of %s, alone as %s',
     (method, key, route) => {
@@ -1630,6 +1631,15 @@ describe('a 2XX response range', () => {
       )
     },
   )
+
+  it('answers a range without content at 204 for DELETE', () => {
+    const ops = operationsOf({
+      '/items': { delete: { responses: { '2XX': { description: 'Done' } } } },
+    })
+    expect(makeContract(ops, context)).toBe(
+      'export const contract={deleteItems:oc.meta(openapi({method:"DELETE",path:"/items",successStatus:204,successDescription:"Done"}))} as const',
+    )
+  })
 
   it('leaves the range to a declared 2xx status', () => {
     const ops = operationsOf({
