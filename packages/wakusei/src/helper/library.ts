@@ -16,6 +16,8 @@ type Library = {
   readonly field: (key: string, expr: string, required: boolean) => string
   /** A value that matches `expr` or is absent, as an optional request body is. */
   readonly optional: (expr: string) => string
+  /** An object field that may be absent or `undefined`, as oRPC hands over a body not sent. */
+  readonly optionalField: (key: string, expr: string) => string
   /** A value that matches one of `members`; one member is that member itself. */
   readonly union: (members: readonly string[]) => string
   readonly imports: readonly ImportEntry[]
@@ -27,6 +29,7 @@ const LIBRARIES: { readonly [K in SchemaLib]: Library } = {
     field: (key, expr, required) =>
       `${makeSafeKey(key)}:${required ? expr : `${expr}.exactOptional()`}`,
     optional: (expr) => `${expr}.optional()`,
+    optionalField: (key, expr) => `${makeSafeKey(key)}:${expr}.optional()`,
     union: (members) =>
       members.length === 1 ? members.join('') : `z.union([${members.join(',')}])`,
     imports: [{ name: 'z', from: 'zod', style: 'namespace' }],
@@ -36,6 +39,7 @@ const LIBRARIES: { readonly [K in SchemaLib]: Library } = {
     field: (key, expr, required) =>
       `${makeSafeKey(key)}:${required ? expr : `v.optional(${expr})`}`,
     optional: (expr) => `v.optional(${expr})`,
+    optionalField: (key, expr) => `${makeSafeKey(key)}:v.optional(${expr})`,
     union: (members) =>
       members.length === 1 ? members.join('') : `v.union([${members.join(',')}])`,
     imports: [{ name: 'v', from: 'valibot', style: 'namespace' }],
@@ -46,6 +50,7 @@ const LIBRARIES: { readonly [K in SchemaLib]: Library } = {
     field: (key, expr, required) =>
       `${required ? makeSafeKey(key) : JSON.stringify(`${key}?`)}:${expr}`,
     optional: (expr) => `${expr}.or("undefined")`,
+    optionalField: (key, expr) => `${JSON.stringify(`${key}?`)}:${expr}.or("undefined")`,
     union: ([first = '', ...rest]) => `${first}${rest.map((member) => `.or(${member})`).join('')}`,
     // `scope` is what oas-truth builds an arktype `$ref` cycle with.
     imports: [

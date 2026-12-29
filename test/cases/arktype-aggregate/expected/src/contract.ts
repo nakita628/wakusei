@@ -212,6 +212,31 @@ export const contract = {
         }),
       ),
     ),
+  postPostsPostIdPins: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/pins',
+        successStatus: 204,
+        successDescription: 'Pinned',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      type({
+        params: type({
+          postId: type('string')
+            .pipe((data, ctx) => {
+              const value = /^-?(?:0|[1-9]\d*)$/.test(data)
+                ? globalThis.Number(data)
+                : globalThis.Number.NaN
+              return globalThis.Number.isSafeInteger(value) ? value : ctx.error('an integer')
+            })
+            .to('number.integer >= 1'),
+        }),
+        'body?': type({ note: 'string' }).or('undefined'),
+      }),
+    ),
   postPostsPostIdAttachments: oc
     .meta(
       openapi({

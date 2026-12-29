@@ -234,6 +234,32 @@ export const contract = {
         }),
       ]),
     ),
+  postPostsPostIdPins: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/pins',
+        successStatus: 204,
+        successDescription: 'Pinned',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      v.object({
+        params: v.object({
+          postId: v.pipe(
+            v.string(),
+            v.regex(/^-?(?:0|[1-9]\d*)$/),
+            v.metadata({ type: 'integer', minimum: 1 }),
+            v.transform((input) => globalThis.Number(input)),
+            v.number(),
+            v.safeInteger(),
+            v.minValue(1),
+          ),
+        }),
+        body: v.optional(v.object({ note: v.string() })),
+      }),
+    ),
   postPostsPostIdAttachments: oc
     .meta(
       openapi({

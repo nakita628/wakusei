@@ -354,7 +354,14 @@ function makeInput(operation: OperationInfo, context: ProcedureContext) {
           ]
     })
     const bodyField =
-      body === undefined ? [] : [library.field('body', expressionOf(body), isBodyRequired)]
+      body === undefined
+        ? []
+        : [
+            // oRPC hands over `body: undefined` when none is sent.
+            isBodyRequired
+              ? library.field('body', expressionOf(body), true)
+              : library.optionalField('body', expressionOf(body)),
+          ]
     return { code: `.input(${library.object([...parts, ...bodyField])})`, isDetailed: true }
   }
   // Each property is read for a request as its own schema, as the component reads it there.

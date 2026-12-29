@@ -193,6 +193,19 @@ describe.each([
     })
   })
 
+  it('answers an optional body that requires a key next to a path parameter, sent or not', async () => {
+    const request = await makeRequest(name)
+    expect(await request('POST', '/posts/3/pins')).toStrictEqual({ status: 204, body: undefined })
+    expect(await request('POST', '/posts/3/pins', { note: 'x' })).toStrictEqual({
+      status: 204,
+      body: undefined,
+    })
+    expect(await request('POST', '/posts/3/pins', {})).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
+
   it('requires a body key that has no property, and hands its value over as it was sent', async () => {
     const request = await makeRequest(name)
     expect(await request('POST', '/posts/3/events', {})).toStrictEqual({
