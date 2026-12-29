@@ -483,6 +483,19 @@ function makeColliding(components: { readonly [k: string]: unknown }, operation:
   }
 }
 
+/** The contract of a document of `paths` and the schemas `components`. */
+function makeContractOf(components: { readonly [k: string]: unknown }, paths: unknown) {
+  return makeContract(
+    makeOperations({
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths,
+      components: { schemas: components },
+    } as never),
+    { ...context, schemas: components as never, identifiers: makeSchemaIdentifiers(components) },
+  )
+}
+
 describe('a body that has no properties, next to parameters', () => {
   const parameters = [
     { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
@@ -738,6 +751,80 @@ describe('a keyword beside an allOf, without a type of its own', () => {
     )
     expect(makeContract(ops, ctx)).toBe(
       `export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:204,successDescription:"ok"})).input(z.object({count:z.intersection(CountSchema,z.any().check((ctx)=>{const val=ctx.value;if(!((typeof val !== 'number' && typeof val !== 'bigint' || val <= 5))){ctx.issues.push({code:'too_big',origin:typeof val,maximum:5,inclusive:true,input:val,continue:true})}}))}))} as const`,
+    )
+  })
+})
+
+describe('a required property marked readOnly or writeOnly', () => {
+  // `id` is the server's, which a request leaves out; `secret` a response leaves out.
+  const PET = {
+    type: 'object',
+    required: ['id', 'name', 'secret'],
+    properties: {
+      id: { type: 'string', readOnly: true },
+      name: { type: 'string' },
+      secret: { type: 'string', writeOnly: true },
+    },
+  }
+  const REF = { $ref: '#/components/schemas/Pet' }
+
+  it('names the form of its component a request or a response reads (#216)', () => {
+    expect(
+      makeContractOf(
+        { Pet: PET },
+        {
+          '/pets': {
+            post: {
+              requestBody: { required: true, content: json(REF) },
+              responses: {
+                '200': { description: 'OK', content: json(REF) },
+                '404': { description: 'Missing', content: json(REF) },
+              },
+            },
+          },
+        },
+      ),
+    ).toBe(
+      'export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets"})).input(PetRequestSchema).output(PetResponseSchema).errors({NOT_FOUND:{message:"Missing",data:PetResponseSchema}})} as const',
+    )
+  })
+
+  it('leaves the property out of what a request or a response requires, inline', () => {
+    expect(
+      makeContractOf(
+        {},
+        {
+          '/pets': {
+            post: {
+              requestBody: { required: true, content: json(PET) },
+              responses: { '200': { description: 'OK', content: json(PET) } },
+            },
+          },
+        },
+      ),
+    ).toBe(
+      'export const contract={postPets:oc.meta(openapi({method:"POST",path:"/pets"})).input(z.object({id:z.string().meta({readOnly:true}).exactOptional(),name:z.string(),secret:z.string().meta({writeOnly:true})})).output(z.object({id:z.string().meta({readOnly:true}),name:z.string(),secret:z.string().meta({writeOnly:true}).exactOptional()}))} as const',
+    )
+  })
+
+  it('leaves a readOnly property out of the fields a body joins parameters with', () => {
+    expect(
+      makeContractOf(
+        { Pet: PET },
+        {
+          '/pets/{owner}': {
+            post: {
+              parameters: [
+                { name: 'owner', in: 'path', required: true, schema: { type: 'string' } },
+              ],
+              requestBody: { required: true, content: json(REF) },
+              responses: { '204': { description: 'No Content' } },
+            },
+          },
+        },
+      ),
+    ).toBe(
+      'export const contract={postPetsOwner:oc.meta(openapi({method:"POST",path:"/pets/{owner}",successStatus:204})).input(z.object({owner:z.string(),id:z.string().meta({readOnly:true}).exactOptional(),name:z.string(),secret:z.string().meta({writeOnly:true})}))} as const',
     )
   })
 })
