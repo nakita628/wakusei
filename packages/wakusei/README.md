@@ -209,10 +209,10 @@ A Path Item with a `$ref` is the Path Item it points to, through each `$ref` tha
 
 Path, query and header parameters and the request body make up the input of a procedure, in both modes:
 
-- A body alone is the input as it is.
+- A body alone is the input as it is; it may be absent (`undefined`) unless the request body is `required: true`.
 - Parameters alone are one object, a field per parameter.
 - Parameters next to an object body are one object too: the properties of the body join the parameters.
-- Header parameters, query parameters of a method other than GET and HEAD (oRPC's compact input reads the query of those only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), that requires a key it has no property for (`required: [payload]` without a `payload` property, whose value can be anything), whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`), that has `properties` beside its `$ref`, or whose component has them beside a `$ref` of its own (the properties of both schemas check the body):
+- Header parameters, query parameters of a method other than GET and HEAD (oRPC's compact input reads the query of those only), and a query parameter or body property named like a path parameter (which takes its place there) keep the request in its parts, with oRPC's `inputStructure: 'detailed'`. So do parameters next to a body that has no properties to join them with (an array, a string, a `oneOf`), that requires a key it has no property for (`required: [payload]` without a `payload` property, whose value can be anything), whose properties are checked together (a `oneOf` of its keys, `minProperties`, `dependentRequired`, a `type` that allows `null`), that has `properties` beside its `$ref`, or whose component has them beside a `$ref` of its own (the properties of both schemas check the body), or that requires a key while the request body itself is optional (joined, the key would be required on a call without a body):
 
 ```ts
 export const postPetsId = os

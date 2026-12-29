@@ -420,10 +420,10 @@ describe('makeServerProcedures', () => {
   it('chains route, input, output and a stub handler per operation, which takes `input` only when there is one', () => {
     expect(makeServerProcedures(operations, context).split('\n\n')).toStrictEqual([
       'export const get=os.meta(openapi({method:"GET",path:"/",successDescription:"It\'s \\"ok\\"\\nreally"})).handler(async()=>{})',
-      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).exactOptional()})).output(PetSchema).handler(async({input})=>{})',
+      'export const patchUsersId=os.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(z.object({params:z.object({id:z.preprocess((val)=>typeof val===\'string\'&&/^-?(?:0|[1-9]\\d*)$/.test(val)?globalThis.Number(val):val,z.number().int())}),query:z.object({"dry-run":z.stringbool(),filter:z.object({q:z.string().exactOptional()}).exactOptional()}),headers:z.object({"x-trace":z.string().exactOptional()}).exactOptional(),body:z.object({id:z.string(),name:TagSchema.exactOptional()}).optional()})).output(PetSchema).handler(async({input})=>{})',
       'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:201})).handler(async()=>{})',
       'export const deleteItems=os.meta(openapi({method:"DELETE",path:"/items",successStatus:204})).handler(async()=>{})',
-      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema).handler(async({input})=>{})',
+      'export const postNewPet=os.meta(openapi({method:"POST",path:"/newPet"})).input(PetSchema.optional()).handler(async({input})=>{})',
     ])
   })
 
@@ -541,7 +541,7 @@ describe('a body that has no properties, next to parameters', () => {
   ])('keeps a body that is %s, optional when the request body is', (_, schema, expression) => {
     const { operations: ops, context: ctx } = make({ content: json(schema) })
     expect(makeServerProcedures(ops, ctx)).toBe(
-      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.exactOptional()})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(z.object({params:z.object({id:z.string()}),query:z.object({tag:z.string().exactOptional()}).exactOptional(),body:${expression}.optional()})).handler(async({input})=>{})`,
     )
   })
 
@@ -553,7 +553,7 @@ describe('a body that has no properties, next to parameters', () => {
     )
     const arktype = make(requestBody, 'arktype')
     expect(makeServerProcedures(arktype.operations, arktype.context)).toBe(
-      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string")})).handler(async({input})=>{})`,
+      `export const postPetsId=${ROUTE}.input(type({params:type({id:type("string")}),"query?":type({"tag?":type("string")}),"body?":type("string").or("undefined")})).handler(async({input})=>{})`,
     )
   })
 
@@ -568,6 +568,61 @@ describe('a body that has no properties, next to parameters', () => {
     )
     expect(makeServerProcedures(ops, ctx)).toBe(
       'export const postPetsId=os.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(z.object({id:z.string(),name:z.string().exactOptional()})).handler(async({input})=>{})',
+    )
+  })
+})
+
+describe('an optional request body', () => {
+  const TITLE = { type: 'object', required: ['title'], properties: { title: { type: 'string' } } }
+  const make = (path: string, required: boolean, lib: 'zod' | 'valibot' | 'arktype' = 'zod') => {
+    const document = {
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: {
+        [path]: {
+          post: {
+            ...(path.includes('{id}') && {
+              parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            }),
+            requestBody: { required, content: json(TITLE) },
+            responses: { '204': {} },
+          },
+        },
+      },
+    }
+    return { operations: makeOperations(document as never), context: { ...context, lib } }
+  }
+
+  it.each([
+    ['zod', 'z.object({title:z.string()}).optional()'],
+    ['valibot', 'v.optional(v.object({title:v.string()}))'],
+    ['arktype', 'type({title:"string"}).or("undefined")'],
+  ] as const)('may be absent when it is the whole input, with %s', (lib, input) => {
+    const { operations: ops, context: ctx } = make('/items', false, lib)
+    const route = 'meta(openapi({method:"POST",path:"/items",successStatus:204}))'
+    expect(makeContract(ops, ctx)).toBe(
+      `export const contract={postItems:oc.${route}.input(${input})} as const`,
+    )
+  })
+
+  it('stays required as the whole input when the request body is', () => {
+    const { operations: ops, context: ctx } = make('/items', true)
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      'export const postItems=os.meta(openapi({method:"POST",path:"/items",successStatus:204})).input(z.object({title:z.string()})).handler(async({input})=>{})',
+    )
+  })
+
+  it('keeps the request in its parts rather than requiring its keys beside a path parameter', () => {
+    const { operations: ops, context: ctx } = make('/items/{id}', false)
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      'export const postItemsId=os.meta(openapi({method:"POST",path:"/items/{id}",successStatus:204,inputStructure:"detailed"})).input(z.object({params:z.object({id:z.string()}),body:z.object({title:z.string()}).optional()})).handler(async({input})=>{})',
+    )
+  })
+
+  it('joins its keys with a path parameter when the request body is required', () => {
+    const { operations: ops, context: ctx } = make('/items/{id}', true)
+    expect(makeServerProcedures(ops, ctx)).toBe(
+      'export const postItemsId=os.meta(openapi({method:"POST",path:"/items/{id}",successStatus:204})).input(z.object({id:z.string(),title:z.string()})).handler(async({input})=>{})',
     )
   })
 })
@@ -887,7 +942,7 @@ describe('a $ref with keywords beside it', () => {
       { requestBody: { content: json(schema) }, responses: {} },
     )
     expect(makeContract(ops, ctx)).toBe(
-      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(PetSchema)} as const',
+      'export const contract={postPetsId:oc.meta(openapi({method:"POST",path:"/pets/{id}",successStatus:201})).input(PetSchema.optional())} as const',
     )
   })
 
@@ -1506,7 +1561,7 @@ describe('header parameters and form bodies', () => {
       },
     })
     expect(makeContract(ops, context)).toBe(
-      'export const contract={postAvatars:oc.meta(openapi({method:"POST",path:"/avatars",successStatus:201})).input(z.string())} as const',
+      'export const contract={postAvatars:oc.meta(openapi({method:"POST",path:"/avatars",successStatus:201})).input(z.string().optional())} as const',
     )
   })
 
@@ -1891,7 +1946,7 @@ describe('makeContract', () => {
 
   it('marks optional fields in the key for arktype', () => {
     expect(makeContract(operations.slice(1, 2), { ...context, lib: 'arktype' })).toBe(
-      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"headers?":type({"x-trace?":type("string")}),"body?":type({id:"string","name?":TagSchema})})).output(PetSchema)} as const',
+      'export const contract={patchUsersId:oc.meta(openapi({method:"PATCH",path:"/users/{id}",tags:["users"],summary:"Patch",deprecated:true,successStatus:202,successDescription:"Accepted for processing",inputStructure:"detailed"})).input(type({params:type({id:type("string").pipe((data, ctx) => { const value = /^-?(?:0|[1-9]\\d*)$/.test(data) ? globalThis.Number(data) : globalThis.Number.NaN; return globalThis.Number.isSafeInteger(value) ? value : ctx.error("an integer") })}),query:type({"dry-run":type(/^(?:true|1|yes|on|y|enabled|false|0|no|off|n|disabled)$/i).pipe((data) => /^(?:true|1|yes|on|y|enabled)$/i.test(data)),"filter?":type({"q?":"string"})}),"headers?":type({"x-trace?":type("string")}),"body?":type({id:"string","name?":TagSchema}).or("undefined")})).output(PetSchema)} as const',
     )
   })
 

@@ -106,6 +106,17 @@ paths:
           description: Liked
           headers: { Location: { required: true, schema: { type: string } } }
           content: { application/json: { schema: { $ref: '#/components/schemas/Likes' } } }
+  /posts/{postId}/pins:
+    # An optional body that requires a key: the body stays apart from the path parameter, and a
+    # request without one is answered.
+    post:
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [note], properties: { note: { type: string } } }
+      responses: { '204': { description: Pinned } }
   /posts/{postId}/attachments:
     post:
       parameters:

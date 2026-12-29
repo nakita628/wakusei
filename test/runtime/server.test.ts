@@ -143,7 +143,7 @@ describe.each([
     })
   })
 
-  it('resolves a colliding schema name, a self-cycle and a webhook', async () => {
+  it('resolves a colliding schema name, a self-cycle and a webhook with an optional body', async () => {
     const request = await makeRequest(name)
     expect(await request('GET', '/users/abc')).toStrictEqual({ status: 200, body: { id: 'abc' } })
     expect(await request('GET', '/tree')).toStrictEqual({
@@ -153,6 +153,12 @@ describe.each([
     expect(
       await request('POST', '/postPublished', { id: 1, title: 'published', status: 'published' }),
     ).toStrictEqual({ status: 200, body: undefined })
+    // The webhook's request body is optional: it may be absent, but one that is sent is checked.
+    expect(await request('POST', '/postPublished')).toStrictEqual({ status: 200, body: undefined })
+    expect(await request('POST', '/postPublished', {})).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
   })
 
   it('routes HEAD on its own, and leaves OPTIONS out', async () => {
@@ -182,6 +188,19 @@ describe.each([
     })
     // minProperties: 1
     expect(await request('PATCH', '/posts/3', {})).toStrictEqual({
+      status: 400,
+      body: { code: 'BAD_REQUEST' },
+    })
+  })
+
+  it('answers an optional body that requires a key next to a path parameter, sent or not', async () => {
+    const request = await makeRequest(name)
+    expect(await request('POST', '/posts/3/pins')).toStrictEqual({ status: 204, body: undefined })
+    expect(await request('POST', '/posts/3/pins', { note: 'x' })).toStrictEqual({
+      status: 204,
+      body: undefined,
+    })
+    expect(await request('POST', '/posts/3/pins', {})).toStrictEqual({
       status: 400,
       body: { code: 'BAD_REQUEST' },
     })

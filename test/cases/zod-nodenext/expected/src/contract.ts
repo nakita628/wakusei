@@ -200,6 +200,30 @@ export const contract = {
         }),
       ]),
     ),
+  postPostsPostIdPins: oc
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/posts/{postId}/pins',
+        successStatus: 204,
+        successDescription: 'Pinned',
+        inputStructure: 'detailed',
+      }),
+    )
+    .input(
+      z.object({
+        params: z.object({
+          postId: z.preprocess(
+            (val) =>
+              typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+                ? globalThis.Number(val)
+                : val,
+            z.number().int().min(1),
+          ),
+        }),
+        body: z.object({ note: z.string() }).optional(),
+      }),
+    ),
   postPostsPostIdAttachments: oc
     .meta(
       openapi({
@@ -391,5 +415,7 @@ export const contract = {
     .output(z.object({ email: z.string(), weekly: z.boolean() }))
     .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
-  postPostPublished: oc.meta(openapi({ method: 'POST', path: '/postPublished' })).input(PostSchema),
+  postPostPublished: oc
+    .meta(openapi({ method: 'POST', path: '/postPublished' }))
+    .input(PostSchema.optional()),
 } as const

@@ -48,6 +48,8 @@ export const postPostsPostIdLikes = os.postPostsPostIdLikes.handler(async ({ inp
   return { status: 201, headers: { location: `/posts/${input.postId}/likes` }, body: { count: 1 } }
 })
 
+export const postPostsPostIdPins = os.postPostsPostIdPins.handler(async ({ input }) => {})
+
 export const postPostsPostIdAttachments = os.postPostsPostIdAttachments.handler(
   async ({ input }) => {
     return {

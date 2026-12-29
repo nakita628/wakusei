@@ -233,6 +233,32 @@ export const postPostsPostIdLikes = os
     }
   })
 
+export const postPostsPostIdPins = os
+  .meta(
+    openapi({
+      method: 'POST',
+      path: '/posts/{postId}/pins',
+      successStatus: 204,
+      successDescription: 'Pinned',
+      inputStructure: 'detailed',
+    }),
+  )
+  .input(
+    z.object({
+      params: z.object({
+        postId: z.preprocess(
+          (val) =>
+            typeof val === 'string' && /^-?(?:0|[1-9]\d*)$/.test(val)
+              ? globalThis.Number(val)
+              : val,
+          z.number().int().min(1),
+        ),
+      }),
+      body: z.object({ note: z.string() }).optional(),
+    }),
+  )
+  .handler(async ({ input }) => {})
+
 export const postPostsPostIdAttachments = os
   .meta(
     openapi({

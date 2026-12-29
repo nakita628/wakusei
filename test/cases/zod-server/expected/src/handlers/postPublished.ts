@@ -4,7 +4,7 @@ import { PostSchema } from '../components'
 
 export const postPostPublished = os
   .meta(openapi({ method: 'POST', path: '/postPublished' }))
-  .input(PostSchema)
+  .input(PostSchema.optional())
   .handler(async ({ input }) => {
     return undefined
   })
