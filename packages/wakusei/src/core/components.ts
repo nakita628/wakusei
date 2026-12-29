@@ -146,7 +146,12 @@ export function writeComponents(openapi: OpenAPI, config: WakuseiConfig, layout:
   const libraryImports = makeLibraryImports(config.schema)
   const declarations = makeSchemaDeclarations(components.schemas ?? {}, config.schema, {
     exportTypes: schemasExportTypes(config),
-    components,
+    // The kinds written beside the schemas, whose constants a schema's type keeps apart from.
+    components: Object.fromEntries(
+      Object.entries(components).filter(
+        ([kind]) => kind === 'schemas' || layout.components.some((target) => target.kind === kind),
+      ),
+    ),
   })
   const kindOptions = (kind: ComponentKind) => ({
     readonly: config.readonly,

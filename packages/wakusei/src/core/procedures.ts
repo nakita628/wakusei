@@ -58,10 +58,8 @@ function makeSchemaImports(openapi: OpenAPI, config: WakuseiConfig, from: string
 
 /** The declarations of every `components.schemas` entry, in dependency order. */
 function makeSchemas(openapi: OpenAPI, config: WakuseiConfig) {
-  const components = openapi.components ?? {}
-  return makeSchemaDeclarations(components.schemas ?? {}, config.schema, {
+  return makeSchemaDeclarations(openapi.components?.schemas ?? {}, config.schema, {
     exportTypes: schemasExportTypes(config),
-    components,
   })
 }
 
