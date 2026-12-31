@@ -3615,6 +3615,88 @@ describe('failures', () => {
     expect(error).toBeInstanceOf(OpenAPIError)
   })
 
+  it.each([
+    ['the string first', ['small', 'large']],
+    ['the integer first', ['large', 'small']],
+  ])(
+    'fails with OpenAPIError before it writes a file when the JSON media types of a body have different schemas, %s',
+    async (_, order) => {
+      const schemas: { [key: string]: string } = { small: 'string', large: 'integer' }
+      const content = order
+        .map(
+          (profile) =>
+            `          'application/json; profile=${profile}': { schema: { type: ${schemas[profile]} } }`,
+        )
+        .join('\n')
+      fs.writeFileSync(
+        'items.yaml',
+        `openapi: 3.1.0
+info: { title: Items, version: '1' }
+paths:
+  /items:
+    post:
+      requestBody:
+        required: true
+        content:
+${content}
+      responses:
+        '204': { description: Done }
+`,
+      )
+      const config = await Effect.runPromise(
+        parseConfig({ input: 'items.yaml', mode: 'server', output: '.' }),
+      )
+      const error = await Effect.runPromise(
+        Effect.flip(Effect.provide(orpc(config), NodeFileSystem.layer)),
+      )
+      expect(error).toStrictEqual(
+        new OpenAPIError({
+          message: `cannot check a request body whose JSON media types have different schemas: oRPC reads each of them as JSON, and a procedure has one input validator; give them one schema, or add an \`application/json\` media type, whose schema is the one checked, then run again:\n  paths./items.post.requestBody: ${order.map((profile) => `application/json; profile=${profile}`).join(', ')}`,
+        }),
+      )
+      expect(fs.existsSync('src')).toBe(false)
+    },
+  )
+
+  it.each([
+    ['the same schema', '{ schema: { type: integer } }', 'z.int()'],
+    [
+      'an application/json beside them',
+      '{ schema: { type: string } }\n          application/json: { schema: { type: boolean } }',
+      'z.boolean()',
+    ],
+  ])('generates a body whose JSON media types have %s', async (_, large, expression) => {
+    fs.writeFileSync(
+      'items.yaml',
+      `openapi: 3.1.0
+info: { title: Items, version: '1' }
+paths:
+  /items:
+    post:
+      requestBody:
+        required: true
+        content:
+          'application/json; profile=small': { schema: { type: integer } }
+          'application/json; profile=large': ${large}
+      responses:
+        '204': { description: Done }
+`,
+    )
+    const config = await Effect.runPromise(
+      parseConfig({ input: 'items.yaml', mode: 'server', output: 'src/index.ts' }),
+    )
+    await Effect.runPromise(Effect.provide(orpc(config), NodeFileSystem.layer))
+    expect(read('src/index.ts')).toBe(`import { os } from '@orpc/server'
+import { openapi } from '@orpc/openapi'
+import * as z from 'zod'
+
+export const postItems = os
+  .meta(openapi({ method: 'POST', path: '/items', successStatus: 204, successDescription: 'Done' }))
+  .input(${expression})
+  .handler(async ({ input }) => {})
+`)
+  })
+
   it('fails with PackageError when the schemas are in another package that names none', async () => {
     fs.mkdirSync('packages/schemas', { recursive: true })
     fs.writeFileSync('packages/schemas/package.json', '{"name":"@packages/schemas"}')

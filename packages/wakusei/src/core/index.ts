@@ -7,6 +7,7 @@ import { WriteOptions } from '../context/index.js'
 import { makeSkippedErrorResponses } from '../helper/errors.js'
 import { hoistSchemas } from '../helper/hoist.js'
 import {
+  makeConflictingJsonBodies,
   makeOperations,
   makeSharedRoutes,
   makeSkippedOperations,
@@ -65,8 +66,9 @@ export function orpc(config: WakuseiConfig) {
  * to no Path Item stops it before it writes a file, as an `OpenAPIError`: read as one without
  * operations, its procedures would look as if they had left the document, and the merge would
  * remove their handlers. So does a header of a 2xx response whose `$ref` cannot be followed to
- * a Header Object: left out, a required header would go unchecked. So, in server mode, does a
- * route two operations share (see {@link RouteConflictError}).
+ * a Header Object: left out, a required header would go unchecked. So does a request body whose
+ * JSON media types have different schemas (see {@link makeConflictingJsonBodies}). So, in
+ * server mode, does a route two operations share (see {@link RouteConflictError}).
  */
 function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
   return Effect.gen(function* () {
@@ -80,6 +82,12 @@ function writeOutputs(openapi: OpenAPI, config: WakuseiConfig) {
     if (headers.length > 0) {
       return yield* new OpenAPIError({
         message: `cannot follow the $ref of a response header to a Header Object of the document:\n${headers.map((entry) => `  ${entry}`).join('\n')}`,
+      })
+    }
+    const conflicting = makeConflictingJsonBodies(openapi)
+    if (conflicting.length > 0) {
+      return yield* new OpenAPIError({
+        message: `cannot check a request body whose JSON media types have different schemas: oRPC reads each of them as JSON, and a procedure has one input validator; give them one schema, or add an \`application/json\` media type, whose schema is the one checked, then run again:\n${conflicting.map((entry) => `  ${entry}`).join('\n')}`,
       })
     }
     const shared = config.mode === 'server' ? makeSharedRoutes(openapi) : []

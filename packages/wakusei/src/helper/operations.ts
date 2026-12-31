@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import { Result } from 'effect'
 import type {
   Header,
@@ -10,7 +12,7 @@ import type {
   Responses,
   Schema,
 } from 'oas-truth'
-import { resolveParameter, resolveRequestBody, resolveResponse } from 'oas-truth'
+import { resolveParameter, resolveRequestBody, resolveResponse, schemaRefToName } from 'oas-truth'
 
 /** The methods of a Path Item an oRPC route can declare. */
 const HTTP_METHODS = ['get', 'head', 'post', 'put', 'delete', 'patch'] as const
@@ -495,6 +497,116 @@ export function makeUnresolvedHeaders(openapi: OpenAPI) {
           }),
       ),
     ),
+  )
+}
+
+/** Keywords that describe a schema without changing the values it accepts. */
+const ANNOTATIONS = new Set([
+  'title',
+  'description',
+  'example',
+  'examples',
+  '$comment',
+  'externalDocs',
+  'xml',
+  'deprecated',
+])
+
+/** Keywords whose value is a schema, or an array of schemas. */
+const SUBSCHEMAS = new Set([
+  'items',
+  'prefixItems',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'contains',
+  'propertyNames',
+  'not',
+  'if',
+  'then',
+  'else',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'contentSchema',
+])
+
+/** Keywords whose value maps names to schemas. */
+const SCHEMA_MAPS = new Set([
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+  '$defs',
+  'definitions',
+])
+
+/**
+ * `schema` as the values it accepts: a `$ref` of `components.schemas` replaced by its component
+ * (once on a path, so a cycle stays a `$ref`), and annotations and `x-` extensions left out.
+ */
+function makeComparable(schema: unknown, openapi: OpenAPI, seen: ReadonlySet<string>): unknown {
+  if (Array.isArray(schema)) return schema.map((item) => makeComparable(item, openapi, seen))
+  if (typeof schema !== 'object' || schema === null) return schema
+  const entries: readonly (readonly [string, unknown])[] = Object.entries(schema)
+  const $ref = entries.find(([key]) => key === '$ref')?.[1]
+  const name =
+    typeof $ref === 'string' && $ref.startsWith('#/components/schemas/')
+      ? schemaRefToName($ref)
+      : undefined
+  const component =
+    name === undefined || seen.has(name) ? undefined : openapi.components?.schemas?.[name]
+  const keywords = entries.flatMap(([key, value]): [string, unknown][] => {
+    if (key === '$ref' || ANNOTATIONS.has(key) || key.startsWith('x-')) return []
+    if (SUBSCHEMAS.has(key)) return [[key, makeComparable(value, openapi, seen)]]
+    if (SCHEMA_MAPS.has(key) && typeof value === 'object' && value !== null) {
+      return [
+        [
+          key,
+          Object.fromEntries(
+            Object.entries(value).map(([entry, sub]) => [
+              entry,
+              makeComparable(sub, openapi, seen),
+            ]),
+          ),
+        ],
+      ]
+    }
+    return [[key, value]]
+  })
+  if (name === undefined || component === undefined) {
+    return Object.fromEntries($ref === undefined ? keywords : [['$ref', $ref], ...keywords])
+  }
+  const resolved = makeComparable(component, openapi, new Set([...seen, name]))
+  // A `$ref` with keywords beside it checks both.
+  return keywords.length === 0 ? resolved : { allOf: [resolved, Object.fromEntries(keywords)] }
+}
+
+/**
+ * Each request body without `application/json` whose JSON media types with parameters or in
+ * another case have schemas that differ, as `paths./items.post.requestBody: application/json;
+ * profile=small, application/json; profile=large`. Schemas that differ only in annotations, or
+ * in a `$ref` to a component that is the same, are not different (see {@link makeComparable}).
+ * oRPC reads each of them as JSON, and a procedure has one input validator: taking the first
+ * (see {@link getJsonSchema}) would check a request of another type against a schema that is
+ * not its own.
+ */
+export function makeConflictingJsonBodies(openapi: OpenAPI) {
+  return makePathItems(openapi).flatMap(({ source, pathItem }) =>
+    HTTP_METHODS.flatMap((method) => {
+      const raw = pathItem[method]?.requestBody
+      const resolved = raw === undefined ? undefined : resolveRequestBody(raw, openapi)
+      const content = resolved?.ok === true ? resolved.value.content : undefined
+      if (content === undefined || 'application/json' in content) return []
+      const types = Object.keys(content).filter((mediaType) =>
+        isMediaType(mediaType, ['application/json']),
+      )
+      const [first, ...rest] = types.map((mediaType) =>
+        makeComparable(schemaOf(content, mediaType), openapi, new Set()),
+      )
+      return rest.every((schema) => isDeepStrictEqual(schema, first))
+        ? []
+        : [`${source}.${method}.requestBody: ${types.join(', ')}`]
+    }),
   )
 }
 

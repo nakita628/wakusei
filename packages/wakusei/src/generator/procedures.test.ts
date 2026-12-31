@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { makeSkippedErrorResponses } from '../helper/errors.js'
 import {
+  makeConflictingJsonBodies,
   makeOperations,
   makeSharedRoutes,
   makeUnresolvedHeaders,
@@ -624,6 +625,92 @@ describe('an optional request body', () => {
     expect(makeServerProcedures(ops, ctx)).toBe(
       'export const postItemsId=os.meta(openapi({method:"POST",path:"/items/{id}",successStatus:204})).input(z.object({id:z.string(),title:z.string()})).handler(async({input})=>{})',
     )
+  })
+})
+
+describe('makeConflictingJsonBodies', () => {
+  const COMPONENTS = {
+    Count: { type: 'integer', description: 'A count' },
+    Total: { type: 'integer' },
+    Node: { type: 'object', properties: { next: { $ref: '#/components/schemas/Node' } } },
+  }
+  const conflicts = (small: unknown, large: unknown) =>
+    makeConflictingJsonBodies({
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: {
+        '/items': {
+          post: {
+            requestBody: {
+              content: {
+                'application/json; profile=small': { schema: small },
+                'application/json; profile=large': { schema: large },
+              },
+            },
+            responses: {},
+          },
+        },
+      },
+      components: { schemas: COMPONENTS },
+    } as never)
+  const CONFLICT = [
+    'paths./items.post.requestBody: application/json; profile=small, application/json; profile=large',
+  ]
+
+  it.each([
+    [
+      'annotations and extensions',
+      { type: 'integer', title: 'A', 'x-a': 1 },
+      { type: 'integer', description: 'B', example: 2, examples: [3] },
+    ],
+    [
+      'annotations of a property',
+      { type: 'object', properties: { n: { type: 'integer', description: 'A' } } },
+      { type: 'object', properties: { n: { type: 'integer' } } },
+    ],
+    [
+      'a $ref beside the same schema inline',
+      { $ref: '#/components/schemas/Count' },
+      { type: 'integer' },
+    ],
+    [
+      '$refs to two components of the same schema',
+      { $ref: '#/components/schemas/Count' },
+      { $ref: '#/components/schemas/Total' },
+    ],
+    [
+      'annotations beside a $ref to a cycle',
+      { $ref: '#/components/schemas/Node' },
+      { $ref: '#/components/schemas/Node', title: 'B' },
+    ],
+    [
+      'a $ref with only annotations beside it',
+      { $ref: '#/components/schemas/Count', description: 'B' },
+      { type: 'integer' },
+    ],
+  ])('takes schemas that differ only in %s as one', (_, small, large) => {
+    expect(conflicts(small, large)).toStrictEqual([])
+  })
+
+  it.each([
+    ['in type', { type: 'integer' }, { type: 'string' }],
+    [
+      'in a property named like an annotation',
+      { type: 'object', properties: { description: { type: 'string' } } },
+      { type: 'object', properties: {} },
+    ],
+    [
+      'in a const that has an annotation key',
+      { const: { description: 'a' } },
+      { const: { description: 'b' } },
+    ],
+    [
+      'in a keyword beside a $ref',
+      { $ref: '#/components/schemas/Count', minimum: 1 },
+      { type: 'integer' },
+    ],
+  ])('names a body whose schemas differ %s', (_, small, large) => {
+    expect(conflicts(small, large)).toStrictEqual(CONFLICT)
   })
 })
 
