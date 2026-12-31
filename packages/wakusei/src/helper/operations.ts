@@ -221,11 +221,14 @@ function schemaOf(content: { readonly [k: string]: unknown } | undefined, key: s
  * reads its body as a file.
  */
 export function getJsonSchema(content: { readonly [k: string]: unknown } | undefined) {
-  const key =
-    content !== undefined && 'application/json' in content
-      ? 'application/json'
-      : Object.keys(content ?? {}).find((mediaType) => isMediaType(mediaType, ['application/json']))
-  return schemaOf(content, key)
+  return schemaOf(content, getJsonMediaType(content))
+}
+
+/** The JSON media type of `content` whose schema {@link getJsonSchema} takes. */
+export function getJsonMediaType(content: { readonly [k: string]: unknown } | undefined) {
+  return content !== undefined && 'application/json' in content
+    ? 'application/json'
+    : Object.keys(content ?? {}).find((mediaType) => isMediaType(mediaType, ['application/json']))
 }
 
 /**

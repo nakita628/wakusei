@@ -1,6 +1,7 @@
 export * from './me'
 export * from './postPublished'
 export * from './posts'
+export * from './search'
 export * from './subscriptions'
 export * from './tree'
 export * from './users'

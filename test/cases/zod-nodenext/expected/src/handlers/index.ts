@@ -1,6 +1,7 @@
 export * from './me.js'
 export * from './postPublished.js'
 export * from './posts.js'
+export * from './search.js'
 export * from './subscriptions.js'
 export * from './tree.js'
 export * from './users.js'

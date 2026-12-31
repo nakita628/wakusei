@@ -471,6 +471,25 @@ export const contract = {
     .input(z.object({ email: z.string(), weekly: z.stringbool().exactOptional() }))
     .output(z.object({ email: z.string(), weekly: z.boolean() }))
     .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
+  getSearch: oc
+    .meta(
+      openapi({ method: 'GET', path: '/search', successStatus: 204, successDescription: 'Found' }),
+    )
+    .input(
+      z.object({
+        filter: z.preprocess(
+          (val) => {
+            if (typeof val !== 'string') return val
+            try {
+              return globalThis.JSON.parse(val)
+            } catch {
+              return val
+            }
+          },
+          z.object({ title: z.string() }),
+        ),
+      }),
+    ),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc
     .meta(openapi({ method: 'POST', path: '/postPublished' }))

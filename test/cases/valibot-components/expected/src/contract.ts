@@ -496,6 +496,31 @@ export const contract = {
     )
     .output(v.object({ email: v.string(), weekly: v.boolean() }))
     .errors({ SERVICE_UNAVAILABLE: { message: 'Mail is down' } }),
+  getSearch: oc
+    .meta(
+      openapi({ method: 'GET', path: '/search', successStatus: 204, successDescription: 'Found' }),
+    )
+    .input(
+      v.object({
+        filter: v.pipe(
+          v.unknown(),
+          v.metadata({
+            type: 'object',
+            required: ['title'],
+            properties: { title: { type: 'string' } },
+          }),
+          v.transform((input) => {
+            if (typeof input !== 'string') return input
+            try {
+              return globalThis.JSON.parse(input)
+            } catch {
+              return input
+            }
+          }),
+          v.object({ title: v.string() }),
+        ),
+      }),
+    ),
   getTree: oc.meta(openapi({ method: 'GET', path: '/tree' })).output(NodeSchema),
   postPostPublished: oc
     .meta(openapi({ method: 'POST', path: '/postPublished' }))
