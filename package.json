@@ -17,7 +17,7 @@
     "cspell": "10.7.0",
     "knip": "6.58.0",
     "markdownlint-cli2": "0.24.2",
-    "secretlint": "14.1.0",
+    "secretlint": "15.2.0",
     "semver": "7.8.6",
     "textlint": "16.1.4",
     "textlint-filter-rule-comments": "1.3.0",
